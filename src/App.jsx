@@ -174,7 +174,6 @@ export default function App() {
       {view === 'decorate' && (
         <DecorateView
           template={activeTemplate}
-          templates={templates}
           frames={frames}
           availableStickers={customStickers}
           enabledBuiltinStickerIds={enabledBuiltinStickerIds}

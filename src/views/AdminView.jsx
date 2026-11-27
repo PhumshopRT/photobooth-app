@@ -20,7 +20,13 @@ import {
   TEMPLATE_STYLE_PRESETS,
 } from '../config/defaults.js';
 import { getPresetOverrideId, optimizeImageFile } from '../lib/storage.js';
-import { downloadDataUrl, generateBlankStencilDataUrl } from '../lib/stripRenderer.js';
+import {
+  downloadDataUrl,
+  extractSlotMetrics,
+  generateBlankStencilDataUrl,
+  rebuildVerticalSlots,
+} from '../lib/stripRenderer.js';
+import FramePatternLayer from '../components/FramePatternLayer.jsx';
 
 export default function AdminView({
   templates,
@@ -130,6 +136,15 @@ export default function AdminView({
     });
   };
 
+  const updateEditingSlotMetrics = (patch) => {
+    if (!editingTpl) return;
+    const current = extractSlotMetrics(editingTpl.slots);
+    if (!current) return;
+    const merged = { ...current, ...patch };
+    const nextSlots = rebuildVerticalSlots(editingTpl.slots.length, merged);
+    setEditingTpl({ ...editingTpl, slots: nextSlots });
+  };
+
   const saveEditingTemplate = () => {
     if (!editingTpl || !editingTpl.name.trim()) return;
     const isBuiltIn = DEFAULT_TEMPLATES.some((d) => d.id === editingTpl.id);
@@ -201,12 +216,28 @@ export default function AdminView({
     setNewFrameName('');
   };
 
+  const addBackgroundFrame = (dataUrl) => {
+    setFrames([
+      ...frames,
+      {
+        id: `fr_${Date.now()}`,
+        name: newFrameName.trim() || 'พื้นหลังอัปโหลด',
+        type: 'background',
+        src: dataUrl,
+        baseColor: '#ffffff',
+        bg: '#ffffff',
+        text: newFrameText,
+      },
+    ]);
+    setNewFrameName('');
+  };
+
   const addOverlayFrame = (dataUrl) => {
     setFrames([
       ...frames,
       {
         id: `fr_${Date.now()}`,
-        name: newFrameName.trim() || 'กรอบลายอัปโหลด',
+        name: newFrameName.trim() || 'กรอบ PNG ทับหน้า',
         type: 'image',
         src: dataUrl,
         bg: '#ffffff',
@@ -390,10 +421,15 @@ export default function AdminView({
                           background: fr?.baseColor || fr?.bg || '#18181b',
                         }}
                       >
+                        <FramePatternLayer
+                          frame={fr}
+                          width={140}
+                          height={Math.round((140 * (tpl.vH || 2400)) / (tpl.vW || 800))}
+                        />
                         {(tpl.slots || []).map((s, idx) => (
                           <div
                             key={idx}
-                            className="absolute bg-amber-400/75 rounded-[1px]"
+                            className="absolute bg-white/80 border border-amber-400/80 rounded-[1px] z-10"
                             style={{ left: `${s.x}%`, top: `${s.y}%`, width: `${s.w}%`, height: `${s.h}%` }}
                           />
                         ))}
@@ -507,7 +543,9 @@ export default function AdminView({
                         type="button"
                         onClick={() => applyPresetSlotsToEditing(p.id)}
                         className={`p-2.5 rounded-xl border text-left transition ${
-                          editingTpl.slots.length === p.shots && editingTpl.vW === p.vW
+                          editingTpl.slots.length === p.shots &&
+                          editingTpl.vW === p.vW &&
+                          Math.abs((editingTpl.slots[0]?.x || 0) - (p.slots[0]?.x || 0)) < 2
                             ? 'border-amber-400 bg-amber-500/15 text-amber-200 font-semibold'
                             : 'border-zinc-800 bg-zinc-950 text-zinc-300'
                         }`}
@@ -539,6 +577,107 @@ export default function AdminView({
                     </span>
                   </div>
                 </div>
+
+                {(() => {
+                  const slotMetrics = extractSlotMetrics(editingTpl.slots);
+                  if (!slotMetrics) return null;
+                  return (
+                    <div className="p-3.5 rounded-2xl bg-zinc-950/75 border border-white/10 space-y-2.5">
+                      <div className="font-semibold text-amber-300">
+                        ปรับระยะขอบและช่องว่าง (เห็นผลทันทีด้านขวา)
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                        <div>
+                          <div className="flex justify-between text-zinc-300 mb-1">
+                            <span>ขอบบน (Top)</span>
+                            <span className="font-mono text-amber-300">{slotMetrics.topMargin}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="2"
+                            max="20"
+                            step="0.5"
+                            value={slotMetrics.topMargin}
+                            onChange={(e) =>
+                              updateEditingSlotMetrics({ topMargin: Number(e.target.value) })
+                            }
+                            className="w-full accent-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-zinc-300 mb-1">
+                            <span>ระยะห่างรูป (Gap)</span>
+                            <span className="font-mono text-amber-300">{slotMetrics.gap}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="0"
+                            max="10"
+                            step="0.2"
+                            value={slotMetrics.gap}
+                            onChange={(e) =>
+                              updateEditingSlotMetrics({ gap: Number(e.target.value) })
+                            }
+                            className="w-full accent-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-zinc-300 mb-1">
+                            <span>ขอบซ้าย-ขวา (Side)</span>
+                            <span className="font-mono text-amber-300">{slotMetrics.sideMargin}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="2"
+                            max="22"
+                            step="0.5"
+                            value={slotMetrics.sideMargin}
+                            onChange={(e) =>
+                              updateEditingSlotMetrics({ sideMargin: Number(e.target.value) })
+                            }
+                            className="w-full accent-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-zinc-300 mb-1">
+                            <span>ขอบล่าง (Footer)</span>
+                            <span className="font-mono text-amber-300">{slotMetrics.bottomMargin}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min="3"
+                            max="22"
+                            step="0.5"
+                            value={slotMetrics.bottomMargin}
+                            onChange={(e) =>
+                              updateEditingSlotMetrics({ bottomMargin: Number(e.target.value) })
+                            }
+                            className="w-full accent-amber-500"
+                          />
+                        </div>
+                      </div>
+                      <div className="pt-1">
+                        <div className="flex justify-between text-zinc-300 mb-1">
+                          <span>ความมนมุมช่องรูป (Radius)</span>
+                          <span className="font-mono text-amber-300">
+                            {editingTpl.slotRadius ?? 4}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min="0"
+                          max="25"
+                          step="1"
+                          value={editingTpl.slotRadius ?? 4}
+                          onChange={(e) =>
+                            setEditingTpl({ ...editingTpl, slotRadius: Number(e.target.value) })
+                          }
+                          className="w-full accent-amber-500"
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div>
                   <label className="text-zinc-400 block mb-1">กรอบ / ธีมสีเริ่มต้นของเทมเพลตนี้</label>
@@ -579,17 +718,28 @@ export default function AdminView({
                       '#ffffff',
                   }}
                 >
+                  <FramePatternLayer
+                    frame={frames.find((f) => f.id === editingTpl.frameId)}
+                    width={editingTpl.vW || 800}
+                    height={editingTpl.vH || 2400}
+                  />
                   {editingTpl.slots.map((s, idx) => (
                     <div
                       key={idx}
-                      className="absolute bg-amber-500/40 border border-amber-400 flex items-center justify-center font-bold text-white"
-                      style={{ left: `${s.x}%`, top: `${s.y}%`, width: `${s.w}%`, height: `${s.h}%` }}
+                      className="absolute bg-white/85 border-2 border-amber-400 flex items-center justify-center font-bold text-zinc-800 z-10 shadow-sm"
+                      style={{
+                        left: `${s.x}%`,
+                        top: `${s.y}%`,
+                        width: `${s.w}%`,
+                        height: `${s.h}%`,
+                        borderRadius: `${editingTpl.slotRadius ?? 4}%`,
+                      }}
                     >
                       {idx + 1}
                     </div>
                   ))}
                   <div
-                    className="absolute bottom-[2.5%] left-0 right-0 text-center text-[10px] font-bold truncate px-2"
+                    className="absolute bottom-[2.5%] left-0 right-0 text-center text-[10px] font-bold truncate px-2 z-20"
                     style={{ color: frames.find((f) => f.id === editingTpl.frameId)?.text || '#111' }}
                   >
                     {editingTpl.brandText}
@@ -659,8 +809,25 @@ export default function AdminView({
                 <Plus className="w-4 h-4" /> เพิ่มกรอบสีนี้
               </button>
 
-              <label className="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-amber-500/30 text-amber-300 font-bold flex items-center justify-center gap-1.5 cursor-pointer">
-                <ImagePlus className="w-4 h-4" /> อัปโหลดกรอบ PNG ทับหน้า
+              <label className="w-full py-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                <ImagePlus className="w-4 h-4" /> อัปโหลดรูปพื้นหลัง (อยู่หลังรูป ไม่ต้องเจาะรู)
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleOptimizedUpload(
+                      e.target.files?.[0],
+                      { maxW: 1200, maxH: 3000, preserveAlpha: true },
+                      addBackgroundFrame
+                    );
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+
+              <label className="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-zinc-300 font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+                <ImagePlus className="w-3.5 h-3.5" /> หรืออัปโหลด PNG เจาะช่องทับหน้า
                 <input
                   type="file"
                   accept="image/png"
@@ -711,15 +878,26 @@ export default function AdminView({
                       <div className="flex items-center gap-3 min-w-0">
                         <div
                           className="w-10 h-10 rounded-lg border border-white/15 shrink-0 overflow-hidden"
-                          style={{ background: fr.type === 'image' ? '#18181b' : fr.bg }}
+                          style={{
+                            background:
+                              fr.type === 'image' || fr.type === 'background' ? '#18181b' : fr.bg,
+                          }}
                         >
-                          {fr.type === 'image' && fr.src && (
+                          {(fr.type === 'image' || fr.type === 'background') && fr.src && (
                             <img src={fr.src} alt="" className="w-full h-full object-cover" />
                           )}
                         </div>
                         <div className="min-w-0">
                           <div className="font-semibold text-white truncate">{fr.name}</div>
-                          <div className="text-zinc-500">{isDefault ? 'ธีมมาตรฐาน' : 'ธีมที่สร้างเอง'}</div>
+                          <div className="text-zinc-500">
+                            {fr.type === 'background'
+                              ? 'รูปพื้นหลัง (อยู่หลังรูปถ่าย)'
+                              : fr.type === 'image'
+                                ? 'กรอบ PNG ทับหน้า'
+                                : isDefault
+                                  ? 'ธีมมาตรฐาน'
+                                  : 'ธีมสีที่สร้างเอง'}
+                          </div>
                         </div>
                       </div>
                       {!isDefault && (
@@ -964,6 +1142,16 @@ export default function AdminView({
                   className="w-full accent-amber-500"
                 />
               </div>
+
+              <label className="flex items-center justify-between pt-2 border-t border-zinc-800 cursor-pointer">
+                <span className="text-zinc-200">แสดงวันที่มุมบนซ้ายของสตริป</span>
+                <input
+                  type="checkbox"
+                  checked={photoConfig.showDate !== false}
+                  onChange={(e) => setPhotoConfig({ ...photoConfig, showDate: e.target.checked })}
+                  className="w-4 h-4 accent-amber-500"
+                />
+              </label>
 
               <div className="pt-2 border-t border-zinc-800 space-y-2">
                 <label className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 font-bold cursor-pointer inline-flex items-center gap-2">

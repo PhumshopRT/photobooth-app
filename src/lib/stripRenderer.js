@@ -57,6 +57,57 @@ export function getTemplateSlots(template, photoConfig = {}) {
   }));
 }
 
+/**
+ * Extracts normalized single-column layout metrics (top, side, gap, bottom) from slots,
+ * returning null for multi-column grids.
+ */
+export function extractSlotMetrics(slots = []) {
+  if (!Array.isArray(slots) || slots.length === 0) return null;
+  const xs = slots.map((s) => Number(s.x) || 0);
+  const ws = slots.map((s) => Number(s.w) || 0);
+  const sameColumn =
+    xs.every((x) => Math.abs(x - xs[0]) < 1.5) && ws.every((w) => Math.abs(w - ws[0]) < 1.5);
+  if (!sameColumn) return null;
+
+  const sorted = [...slots].sort((a, b) => a.y - b.y);
+  const topMargin = Number(sorted[0].y.toFixed(1));
+  const sideMargin = Number(sorted[0].x.toFixed(1));
+  const gap =
+    sorted.length > 1
+      ? Math.max(0, Number((sorted[1].y - (sorted[0].y + sorted[0].h)).toFixed(1)))
+      : 0;
+  const last = sorted[sorted.length - 1];
+  const bottomMargin = Math.max(3, Number((100 - (last.y + last.h)).toFixed(1)));
+  return { topMargin, sideMargin, gap, bottomMargin };
+}
+
+/**
+ * Rebuilds evenly sized vertical photo slots using exact top/side/gap/bottom percentages
+ * while clamping safely so slots never collide or push past bottom footer bounds.
+ */
+export function rebuildVerticalSlots(
+  count,
+  { topMargin = 6, sideMargin = 12, gap = 3, bottomMargin = 9 } = {}
+) {
+  const n = Math.max(1, Math.round(count));
+  const safeTop = Math.max(1, Math.min(25, Number(topMargin) || 0));
+  const safeSide = Math.max(2, Math.min(24, Number(sideMargin) || 0));
+  const safeBottom = Math.max(3, Math.min(25, Number(bottomMargin) || 0));
+  const safeGap = Math.max(0, Math.min(12, Number(gap) || 0));
+
+  const maxAvail = Math.max(n * 8, 100 - safeTop - safeBottom - safeGap * (n - 1));
+  const slotH = Number((maxAvail / n).toFixed(2));
+  const slotW = Number(Math.max(20, 100 - safeSide * 2).toFixed(2));
+
+  return Array.from({ length: n }, (_, i) => ({
+    id: i,
+    x: safeSide,
+    y: Number((safeTop + i * (slotH + safeGap)).toFixed(2)),
+    w: slotW,
+    h: slotH,
+  }));
+}
+
 export function getCaptureAspect(template, shotIndex = 0, photoConfig = {}) {
   const vW = template?.vW || 800;
   const vH = template?.vH || 2400;
@@ -100,12 +151,22 @@ export function buildInitialStickersFromTemplate(template, photoConfig = {}) {
     if (!asset) return [];
     let x = Number(dec.x ?? 50);
     let y = Number(dec.y ?? 5);
-    if (!isSafeMarginPoint(x, y, slots, 0.5)) {
+    if (!isSafeMarginPoint(x, y, slots, 1.5)) {
       const minX = Math.min(...slots.map((s) => s.x));
       const maxX = Math.max(...slots.map((s) => s.x + s.w));
-      if (minX >= 8 && idx % 2 === 0) x = minX * 0.48;
-      else if (100 - maxX >= 8) x = maxX + (100 - maxX) * 0.52;
-      else y = Math.min(4.2, y);
+      const minY = Math.min(...slots.map((s) => s.y));
+      const maxY = Math.max(...slots.map((s) => s.y + s.h));
+
+      if (y < minY && minY >= 3.5) {
+        y = Number((minY * 0.45).toFixed(2));
+      } else if (minX >= 6 && idx % 2 === 0) {
+        x = Number((minX * 0.48).toFixed(2));
+      } else if (100 - maxX >= 6) {
+        x = Number((maxX + (100 - maxX) * 0.52).toFixed(2));
+      } else if (100 - maxY >= 4) {
+        y = Number(Math.min(97.5, maxY + (100 - maxY) * 0.5).toFixed(2));
+      }
+      if (!isSafeMarginPoint(x, y, slots, 1.5)) return [];
     }
     return [
       {
@@ -156,8 +217,8 @@ export function drawFrameBackground(ctx, width, height, frame) {
     return;
   }
 
-  if (frame.type === 'image') {
-    ctx.fillStyle = '#ffffff';
+  if (frame.type === 'image' || frame.type === 'background') {
+    ctx.fillStyle = frame.baseColor || '#ffffff';
     ctx.fillRect(0, 0, width, height);
     return;
   }
@@ -290,6 +351,17 @@ function loadImage(src) {
   });
 }
 
+async function drawFrameBackgroundAsync(ctx, width, height, frame) {
+  if (frame?.type === 'background' && frame.src) {
+    const bgImg = await loadImage(frame.src);
+    if (bgImg) {
+      drawImageCover(ctx, bgImg, 0, 0, width, height);
+      return;
+    }
+  }
+  drawFrameBackground(ctx, width, height, frame);
+}
+
 /**
  * Renders the final photostrip canvas with 1:1 parity against DecorateView DOM preview.
  * Applies the selected photo filter ONCE here on raw unfiltered captures.
@@ -322,8 +394,8 @@ export async function renderFinalStrip({
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('ไม่สามารถสร้าง Canvas สำหรับบันทึกภาพได้');
 
-  // 1. Frame background
-  drawFrameBackground(ctx, cW, cH, frame);
+  // 1. Frame background (renders uploaded background artwork cleanly BEHIND locked photos)
+  await drawFrameBackgroundAsync(ctx, cW, cH, frame);
 
   // 2. Photos in exact percentage slots (single filter pass!)
   const slots = getTemplateSlots(template, photoConfig);

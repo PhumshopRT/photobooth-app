@@ -5,12 +5,9 @@ import {
   ChevronLeft,
   Copy,
   FlipHorizontal,
-  Image as ImageIcon,
-  LayoutTemplate,
   Loader2,
   Palette,
   Share2,
-  SlidersHorizontal,
   Smile,
   Sparkles,
   Trash2,
@@ -36,7 +33,6 @@ import StudioBackground from '../components/StudioBackground.jsx';
 
 export default function DecorateView({
   template,
-  templates,
   frames,
   availableStickers,
   enabledBuiltinStickerIds,
@@ -63,7 +59,7 @@ export default function DecorateView({
     return () => ro.disconnect();
   }, []);
 
-  const [activeTemplate, setActiveTemplate] = useState(template);
+  const activeTemplate = template;
   const [selectedFrame, setSelectedFrame] = useState(
     () => frames.find((f) => f.id === template?.frameId) || frames[0]
   );
@@ -71,20 +67,23 @@ export default function DecorateView({
   const [brandText, setBrandText] = useState(
     () => template?.brandText ?? landingConfig?.brandText ?? 'STUDIO BOOTH'
   );
-  const [photoConfig, setPhotoConfig] = useState(() => ({
-    borderRadius: template?.slotRadius ?? initialPhotoConfig?.borderRadius ?? 4,
-    padding: initialPhotoConfig?.padding ?? 5,
-    spacing: initialPhotoConfig?.spacing ?? 5,
-    borderWidth: initialPhotoConfig?.borderWidth ?? 0,
-    borderColor: initialPhotoConfig?.borderColor ?? '#ffffff',
-    showDate: initialPhotoConfig?.showDate !== false,
-  }));
+  const photoConfig = useMemo(
+    () => ({
+      borderRadius: template?.slotRadius ?? initialPhotoConfig?.borderRadius ?? 4,
+      padding: initialPhotoConfig?.padding ?? 5,
+      spacing: initialPhotoConfig?.spacing ?? 5,
+      borderWidth: initialPhotoConfig?.borderWidth ?? 0,
+      borderColor: initialPhotoConfig?.borderColor ?? '#ffffff',
+      showDate: initialPhotoConfig?.showDate !== false,
+    }),
+    [template?.slotRadius, initialPhotoConfig]
+  );
 
   const [stickers, setStickers] = useState(() =>
     buildInitialStickersFromTemplate(template, initialPhotoConfig)
   );
   const [selectedStickerId, setSelectedStickerId] = useState(null);
-  const [activeTab, setActiveTab] = useState('theme'); // 'theme' | 'stickers' | 'tune'
+  const [activeTab, setActiveTab] = useState('theme'); // 'theme' | 'stickers'
   const [stickerCategory, setStickerCategory] = useState('sparkles');
   const [captionInput, setCaptionInput] = useState('');
   const [captionColor, setCaptionColor] = useState('#ffffff');
@@ -117,20 +116,6 @@ export default function DecorateView({
       }),
     []
   );
-
-  const handleSwitchTemplate = (nextTpl) => {
-    setActiveTemplate(nextTpl);
-    const matchedFrame = frames.find((f) => f.id === nextTpl.frameId);
-    if (matchedFrame) setSelectedFrame(matchedFrame);
-    if (typeof nextTpl.brandText === 'string') setBrandText(nextTpl.brandText);
-    setPhotoConfig((prev) => ({
-      ...prev,
-      borderRadius: nextTpl?.slotRadius ?? initialPhotoConfig?.borderRadius ?? 4,
-    }));
-    setStickers(buildInitialStickersFromTemplate(nextTpl, photoConfig));
-    setSelectedStickerId(null);
-    playAudioTone('pop');
-  };
 
   const handleAutoDecorate = () => {
     const mood = selectedFrame?.id?.includes('sky') || selectedFrame?.id?.includes('rose') ? 'cute' : 'cowboy';
@@ -268,9 +253,8 @@ export default function DecorateView({
 
         <div className="flex md:flex-col gap-1.5">
           {[
-            { id: 'theme', icon: Palette, label: 'กรอบ/สี' },
+            { id: 'theme', icon: Palette, label: 'พื้นหลัง/สี' },
             { id: 'stickers', icon: Smile, label: 'สติกเกอร์' },
-            { id: 'tune', icon: SlidersHorizontal, label: 'ปรับระยะ' },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -430,14 +414,15 @@ export default function DecorateView({
       >
         {activeTab === 'theme' && (
           <div className="space-y-4">
-            {/* Frame Color Themes from Admin */}
+            {/* Frame Color Themes / Background Artwork from Admin */}
             <div className="space-y-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                <Palette className="w-4 h-4" /> สีกรอบ &amp; ธีมจากแอดมิน
+                <Palette className="w-4 h-4" /> พื้นหลัง &amp; สีกรอบจากแอดมิน
               </h3>
-              <div className="grid grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+              <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
                 {frames.map((frame) => {
                   const active = selectedFrame?.id === frame.id;
+                  const isImg = frame.type === 'image' || frame.type === 'background';
                   return (
                     <button
                       key={frame.id}
@@ -454,9 +439,9 @@ export default function DecorateView({
                     >
                       <div
                         className="w-7 h-7 rounded-lg border border-white/20 shrink-0 overflow-hidden"
-                        style={{ background: frame.type === 'image' ? '#18181b' : frame.bg }}
+                        style={{ background: isImg ? '#18181b' : frame.bg }}
                       >
-                        {frame.type === 'image' && frame.src && (
+                        {isImg && frame.src && (
                           <img src={frame.src} alt="" className="w-full h-full object-cover" />
                         )}
                       </div>
@@ -465,37 +450,9 @@ export default function DecorateView({
                   );
                 })}
               </div>
-            </div>
-
-            {/* Template Switcher (compatible with Admin templates) */}
-            <div className="space-y-2 pt-3 border-t border-white/10">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-                <LayoutTemplate className="w-4 h-4" /> เปลี่ยนเทมเพลต
-              </h3>
-              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                {templates
-                  .filter((t) => t.enabled !== false)
-                  .map((tpl) => {
-                    const isCur = activeTemplate?.id === tpl.id;
-                    return (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() => handleSwitchTemplate(tpl)}
-                        className={`w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between text-xs transition ${
-                          isCur
-                            ? 'border-amber-400 bg-amber-500/15 text-white font-semibold'
-                            : 'border-zinc-800 bg-zinc-950/60 text-zinc-300 hover:border-zinc-600'
-                        }`}
-                      >
-                        <span className="truncate">{tpl.name}</span>
-                        <span className="text-[11px] text-amber-300 font-mono shrink-0 ml-2">
-                          {tpl.shots} ช่อง
-                        </span>
-                      </button>
-                    );
-                  })}
-              </div>
+              <p className="text-[11px] text-zinc-400">
+                ตำแหน่งช่องรูปถูกล็อคไว้ตามเทมเพลต แตะเปลี่ยนพื้นหลังหรือธีมสีได้ทันที
+              </p>
             </div>
 
             {/* Photo Filter (Single non-destructive pass) */}
@@ -745,102 +702,6 @@ export default function DecorateView({
                 แตะสติกเกอร์ด้านบนเพื่อวาง แล้วลาก ย่อขยาย หรือหมุนบนรูปได้โดยตรง
               </div>
             )}
-          </div>
-        )}
-
-        {activeTab === 'tune' && (
-          <div className="space-y-4 text-xs">
-            <h3 className="font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-              <ImageIcon className="w-4 h-4" /> ปรับแต่งกรอบรูป &amp; วันที่
-            </h3>
-
-            <div className="p-3 rounded-2xl bg-zinc-950/70 border border-zinc-800 space-y-3">
-              <div>
-                <div className="flex justify-between text-zinc-300 mb-1">
-                  <span>ขอบนอก (Padding)</span>
-                  <span className="font-mono text-amber-300">{photoConfig.padding}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="2"
-                  max="14"
-                  step="1"
-                  value={photoConfig.padding}
-                  onChange={(e) => setPhotoConfig({ ...photoConfig, padding: Number(e.target.value) })}
-                  className="w-full accent-amber-500"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between text-zinc-300 mb-1">
-                  <span>ระยะห่างช่องรูป (Spacing)</span>
-                  <span className="font-mono text-amber-300">{photoConfig.spacing}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="12"
-                  step="1"
-                  value={photoConfig.spacing}
-                  onChange={(e) => setPhotoConfig({ ...photoConfig, spacing: Number(e.target.value) })}
-                  className="w-full accent-amber-500"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between text-zinc-300 mb-1">
-                  <span>ความมนมุมรูป (Radius)</span>
-                  <span className="font-mono text-amber-300">{photoConfig.borderRadius}%</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="35"
-                  step="1"
-                  value={photoConfig.borderRadius}
-                  onChange={(e) =>
-                    setPhotoConfig({ ...photoConfig, borderRadius: Number(e.target.value) })
-                  }
-                  className="w-full accent-amber-500"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between text-zinc-300 mb-1">
-                  <span>ความหนาเส้นขอบช่องรูป</span>
-                  <span className="font-mono text-amber-300">{photoConfig.borderWidth}px</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="range"
-                    min="0"
-                    max="18"
-                    step="1"
-                    value={photoConfig.borderWidth}
-                    onChange={(e) =>
-                      setPhotoConfig({ ...photoConfig, borderWidth: Number(e.target.value) })
-                    }
-                    className="flex-1 accent-amber-500"
-                  />
-                  <input
-                    type="color"
-                    value={photoConfig.borderColor}
-                    onChange={(e) => setPhotoConfig({ ...photoConfig, borderColor: e.target.value })}
-                    className="w-8 h-7 rounded cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-center justify-between pt-2 border-t border-zinc-800 cursor-pointer">
-                <span className="text-zinc-200">แสดงวันที่มุมบนซ้าย</span>
-                <input
-                  type="checkbox"
-                  checked={photoConfig.showDate !== false}
-                  onChange={(e) => setPhotoConfig({ ...photoConfig, showDate: e.target.checked })}
-                  className="w-4 h-4 accent-amber-500"
-                />
-              </label>
-            </div>
           </div>
         )}
 
