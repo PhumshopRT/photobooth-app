@@ -351,8 +351,8 @@ function loadImage(src) {
   });
 }
 
-async function drawFrameBackgroundAsync(ctx, width, height, frame) {
-  if (frame?.type === 'background' && frame.src) {
+async function drawFrameBackgroundAsync(ctx, width, height, frame, renderAsBackground = false) {
+  if ((frame?.type === 'background' || renderAsBackground) && frame?.src) {
     const bgImg = await loadImage(frame.src);
     if (bgImg) {
       drawImageCover(ctx, bgImg, 0, 0, width, height);
@@ -360,6 +360,42 @@ async function drawFrameBackgroundAsync(ctx, width, height, frame) {
     }
   }
   drawFrameBackground(ctx, width, height, frame);
+}
+
+const overlayProbeCache = new Map();
+
+/**
+ * Inspects an uploaded 'image' frame to confirm every photo slot center is genuinely transparent.
+ * If an opaque wallpaper/JPEG was stored with type='image', returns false so it renders BEHIND photos.
+ */
+export async function probeFrameIsOverlay(frame, slots = []) {
+  if (!frame || frame.type !== 'image' || !frame.src) return false;
+  const cacheKey = `${frame.src.slice(0, 128)}:${frame.src.length}:${slots.map((s) => `${s.x},${s.y}`).join('|')}`;
+  if (overlayProbeCache.has(cacheKey)) return overlayProbeCache.get(cacheKey);
+
+  const img = await loadImage(frame.src);
+  if (!img || !slots.length) return false;
+
+  const w = 60;
+  const h = Math.max(60, Math.round((60 * (img.naturalHeight || 3)) / Math.max(1, img.naturalWidth || 1)));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return false;
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+
+  const hasAllCutouts = slots.every((s) => {
+    const px = Math.max(0, Math.min(w - 1, Math.round(((s.x + s.w / 2) / 100) * w)));
+    const py = Math.max(0, Math.min(h - 1, Math.round(((s.y + s.h / 2) / 100) * h)));
+    const alpha = ctx.getImageData(px, py, 1, 1).data[3];
+    return alpha < 220;
+  });
+
+  overlayProbeCache.set(cacheKey, hasAllCutouts);
+  return hasAllCutouts;
 }
 
 /**
@@ -394,11 +430,12 @@ export async function renderFinalStrip({
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('ไม่สามารถสร้าง Canvas สำหรับบันทึกภาพได้');
 
-  // 1. Frame background (renders uploaded background artwork cleanly BEHIND locked photos)
-  await drawFrameBackgroundAsync(ctx, cW, cH, frame);
+  // 1. Frame background (renders uploaded background OR opaque legacy image BEHIND locked photos)
+  const slots = getTemplateSlots(template, photoConfig);
+  const renderOnTop = await probeFrameIsOverlay(frame, slots);
+  await drawFrameBackgroundAsync(ctx, cW, cH, frame, frame?.type === 'image' && !renderOnTop);
 
   // 2. Photos in exact percentage slots (single filter pass!)
-  const slots = getTemplateSlots(template, photoConfig);
   const loadedPhotos = await Promise.all(
     slots.map((_, i) => (photos[i] ? loadImage(photos[i]) : Promise.resolve(null)))
   );
@@ -437,8 +474,8 @@ export async function renderFinalStrip({
     }
   });
 
-  // 3. Optional PNG Frame Overlay
-  if (frame?.type === 'image' && frame.src) {
+  // 3. Optional PNG Frame Overlay (only when photo slot centers are genuinely transparent!)
+  if (renderOnTop && frame?.type === 'image' && frame.src) {
     const overlay = await loadImage(frame.src);
     if (overlay) {
       drawImageCover(ctx, overlay, 0, 0, cW, cH);

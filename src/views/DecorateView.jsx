@@ -25,6 +25,7 @@ import {
   buildInitialStickersFromTemplate,
   getFooterCenterY,
   getTemplateSlots,
+  probeFrameIsOverlay,
   renderFinalStrip,
 } from '../lib/stripRenderer.js';
 import DraggableSticker from '../components/DraggableSticker.jsx';
@@ -88,6 +89,7 @@ export default function DecorateView({
   const [captionInput, setCaptionInput] = useState('');
   const [captionColor, setCaptionColor] = useState('#ffffff');
   const [isExporting, setIsExporting] = useState(false);
+  const [overlayOnTop, setOverlayOnTop] = useState(false);
 
   const enabledBuiltins = useMemo(
     () =>
@@ -106,6 +108,21 @@ export default function DecorateView({
   const footerCenterY = useMemo(() => getFooterCenterY(activeTemplate, photoConfig), [activeTemplate, photoConfig]);
   const fontFamily = landingConfig?.fontFamily || 'Kanit';
   const selectedSticker = stickers.find((s) => s.id === selectedStickerId);
+
+  useEffect(() => {
+    let alive = true;
+    if (selectedFrame?.type !== 'image' || !selectedFrame?.src) {
+      setOverlayOnTop(false);
+      return undefined;
+    }
+    setOverlayOnTop(false);
+    probeFrameIsOverlay(selectedFrame, slots).then((isCutout) => {
+      if (alive) setOverlayOnTop(isCutout);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [selectedFrame, slots]);
 
   const todayStr = useMemo(
     () =>
@@ -312,7 +329,15 @@ export default function DecorateView({
                 : selectedFrame?.baseColor || selectedFrame?.bg || '#ffffff',
           }}
         >
-          <FramePatternLayer frame={selectedFrame} width={vW} height={vH} />
+          <FramePatternLayer
+            frame={
+              selectedFrame?.type === 'image' && !overlayOnTop
+                ? { ...selectedFrame, type: 'background' }
+                : selectedFrame
+            }
+            width={vW}
+            height={vH}
+          />
 
           {/* Photo Slots (exact match to stripRenderer) */}
           <div className="absolute inset-0 z-10">
@@ -348,8 +373,8 @@ export default function DecorateView({
             })}
           </div>
 
-          {/* PNG Frame Overlay */}
-          {selectedFrame?.type === 'image' && selectedFrame.src && (
+          {/* PNG Frame Overlay (only when photo slot centers are verified transparent) */}
+          {selectedFrame?.type === 'image' && overlayOnTop && selectedFrame.src && (
             <img
               src={selectedFrame.src}
               alt=""

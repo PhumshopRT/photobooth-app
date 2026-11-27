@@ -252,6 +252,16 @@ export default function AdminView({
     setFrames(frames.filter((f) => f.id !== id));
   };
 
+  const toggleFrameLayerType = (id) => {
+    setFrames(
+      frames.map((f) =>
+        f.id === id
+          ? { ...f, type: f.type === 'background' ? 'image' : 'background', bg: '#ffffff' }
+          : f
+      )
+    );
+  };
+
   // --- SETTINGS EXPORT / IMPORT ---
   const exportJson = () => {
     const data = JSON.stringify(
@@ -818,7 +828,7 @@ export default function AdminView({
                   onChange={(e) => {
                     handleOptimizedUpload(
                       e.target.files?.[0],
-                      { maxW: 1200, maxH: 3000, preserveAlpha: true },
+                      { maxW: 1000, maxH: 3000, preserveAlpha: false, quality: 0.88 },
                       addBackgroundFrame
                     );
                     e.target.value = '';
@@ -901,13 +911,25 @@ export default function AdminView({
                         </div>
                       </div>
                       {!isDefault && (
-                        <button
-                          type="button"
-                          onClick={() => deleteFrame(fr.id)}
-                          className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {(fr.type === 'image' || fr.type === 'background') && (
+                            <button
+                              type="button"
+                              onClick={() => toggleFrameLayerType(fr.id)}
+                              className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-amber-300 font-semibold"
+                              title="สลับตำแหน่งรูปกับกรอบ"
+                            >
+                              {fr.type === 'background' ? 'อยู่หลังรูป' : 'ทับหน้ารูป'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => deleteFrame(fr.id)}
+                            className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       )}
                     </div>
                   );
