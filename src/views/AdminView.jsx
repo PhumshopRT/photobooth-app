@@ -673,7 +673,7 @@ export default function AdminView({
 
               <div className="pt-3 border-t border-white/10 space-y-2">
                 <div className="text-[11px] font-semibold text-zinc-300">
-                  โหลดแม่แบบหน้าเปล่า (PNG เจาะช่องโปร่งใส 800×2400) ไปแต่งเองใน Canva / Photoshop:
+                  โหลดแม่แบบหน้าเปล่า (PNG เจาะช่องโปร่งใส) ไปแต่งเองใน Canva / Photoshop:
                 </div>
                 <div className="space-y-1.5">
                   {templates.map((tpl) => (

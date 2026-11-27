@@ -165,8 +165,11 @@ export default function SelectPhotosView({
           </div>
 
           <div
-            className="relative w-40 rounded-xl overflow-hidden shadow-2xl border border-white/15"
-            style={{ aspectRatio: `${template?.vW || 800} / ${template?.vH || 2400}` }}
+            className="relative rounded-xl overflow-hidden shadow-2xl border border-white/15"
+            style={{
+              aspectRatio: `${template?.vW || 800} / ${template?.vH || 2400}`,
+              width: (template?.vW || 800) >= (template?.vH || 2400) ? '13.5rem' : '10rem',
+            }}
           >
             <FramePatternLayer
               frame={frame}

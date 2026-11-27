@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -47,6 +47,21 @@ export default function DecorateView({
   onExportSuccess,
 }) {
   const layoutRef = useRef(null);
+  const stageAreaRef = useRef(null);
+  const [stageBox, setStageBox] = useState({ width: 500, height: 680 });
+
+  useEffect(() => {
+    const el = stageAreaRef.current;
+    if (!el) return undefined;
+    const ro = new ResizeObserver(([entry]) => {
+      setStageBox({
+        width: Math.max(160, entry.contentRect.width - 24),
+        height: Math.max(200, entry.contentRect.height - 24),
+      });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const [activeTemplate, setActiveTemplate] = useState(template);
   const [selectedFrame, setSelectedFrame] = useState(
@@ -85,6 +100,9 @@ export default function DecorateView({
 
   const vW = activeTemplate?.vW || 800;
   const vH = activeTemplate?.vH || 2400;
+  const canvasAspect = vW / vH;
+  const stageH = Math.max(180, Math.min(stageBox.height, 780, stageBox.width / canvasAspect));
+  const stageW = Math.round(stageH * canvasAspect);
   const slots = useMemo(() => getTemplateSlots(activeTemplate, photoConfig), [activeTemplate, photoConfig]);
   const footerCenterY = useMemo(() => getFooterCenterY(activeTemplate, photoConfig), [activeTemplate, photoConfig]);
   const fontFamily = landingConfig?.fontFamily || 'Kanit';
@@ -289,13 +307,17 @@ export default function DecorateView({
       </div>
 
       {/* Center Live WYSIWYG Canvas */}
-      <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center p-3 sm:p-6 overflow-hidden">
+      <div
+        ref={stageAreaRef}
+        className="relative z-10 flex-1 min-h-0 flex items-center justify-center p-3 sm:p-6 overflow-hidden"
+      >
         <div
           ref={layoutRef}
-          className="relative overflow-hidden shadow-[0_20px_60px_rgba(0,0,0,0.85)] ring-1 ring-white/15 max-w-full max-h-full w-auto h-[min(50dvh,680px)] md:h-[min(86dvh,780px)]"
+          className="relative overflow-hidden shadow-[0_20px_60px_rgba(0,0,0,0.85)] ring-1 ring-white/15 shrink-0"
           style={{
             containerType: 'size',
-            aspectRatio: `${vW} / ${vH}`,
+            width: `${stageW}px`,
+            height: `${Math.round(stageH)}px`,
             background:
               selectedFrame?.type === 'image'
                 ? '#ffffff'

@@ -93,8 +93,11 @@ export default function HomeView({
                 >
                   {/* Mini Strip Layout Thumbnail */}
                   <div
-                    className="w-14 shrink-0 rounded-lg border border-white/20 relative overflow-hidden shadow-md bg-zinc-900"
-                    style={{ aspectRatio: `${tpl.vW || 800} / ${tpl.vH || 2400}` }}
+                    className="w-14 max-h-28 shrink-0 rounded-lg border border-white/20 relative overflow-hidden shadow-md bg-zinc-900"
+                    style={{
+                      aspectRatio: `${tpl.vW || 800} / ${tpl.vH || 2400}`,
+                      width: (tpl.vW || 800) >= (tpl.vH || 2400) ? '4.5rem' : '3.5rem',
+                    }}
                   >
                     <FramePatternLayer frame={tplFrame} width={120} height={Math.round((120 * (tpl.vH || 2400)) / (tpl.vW || 800))} />
                     {tplSlots.map((slot, idx) => (
@@ -166,8 +169,11 @@ export default function HomeView({
           </div>
 
           <div
-            className="relative w-36 sm:w-40 rounded-xl overflow-hidden shadow-2xl border border-white/15"
-            style={{ aspectRatio: `${activeTpl?.vW || 800} / ${activeTpl?.vH || 2400}` }}
+            className="relative rounded-xl overflow-hidden shadow-2xl border border-white/15"
+            style={{
+              aspectRatio: `${activeTpl?.vW || 800} / ${activeTpl?.vH || 2400}`,
+              width: (activeTpl?.vW || 800) >= (activeTpl?.vH || 2400) ? '14rem' : '10rem',
+            }}
           >
             <FramePatternLayer
               frame={activeFrame}
