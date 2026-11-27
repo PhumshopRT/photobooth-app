@@ -27,6 +27,7 @@ export default function ShareView({
   const [printableImage, setPrintableImage] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
+  const [uploadRetryKey, setUploadRetryKey] = useState(0);
 
   useEffect(() => {
     if (!videoBlob) {
@@ -77,7 +78,7 @@ export default function ShareView({
     return () => {
       mounted = false;
     };
-  }, [image, videoBlob, cloudConfig]);
+  }, [image, videoBlob, cloudConfig, uploadRetryKey]);
 
   const handleDownloadImage = () => {
     if (!image) return;
@@ -190,9 +191,20 @@ export default function ShareView({
           {/* Unified QR Code Box */}
           <div className="glass-panel p-5 rounded-3xl border border-amber-500/30 space-y-4">
             {errorMsg && (
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-start gap-2 text-left">
-                <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-start justify-between gap-2 text-left">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                  <span>{errorMsg}</span>
+                </div>
+                {cloudConfig?.cloudName && cloudConfig?.uploadPreset && !isUploading && (
+                  <button
+                    type="button"
+                    onClick={() => setUploadRetryKey((k) => k + 1)}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500 text-zinc-950 font-bold shrink-0 flex items-center gap-1"
+                  >
+                    <RefreshCcw className="w-3 h-3" /> ลองใหม่
+                  </button>
+                )}
               </div>
             )}
 

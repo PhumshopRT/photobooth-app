@@ -444,3 +444,61 @@ export async function renderFinalStrip({
 
   return canvas.toDataURL('image/jpeg', 0.95);
 }
+
+/**
+ * Generates a blank transparent-cutout PNG stencil matching the exact slot geometry
+ * so designers can decorate frames in Canva/Photoshop and re-upload as PNG overlays.
+ */
+export function generateBlankStencilDataUrl({
+  template,
+  frame = null,
+  photoConfig = {},
+  scale = 1,
+  includeFrameStyle = false,
+} = {}) {
+  const vW = template?.vW || 800;
+  const vH = template?.vH || 2400;
+  const cW = Math.round(vW * scale);
+  const cH = Math.round(vH * scale);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = cW;
+  canvas.height = cH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('ไม่สามารถสร้าง Canvas สำหรับแม่แบบ PNG ได้');
+
+  if (includeFrameStyle && frame && frame.type !== 'image') {
+    drawFrameBackground(ctx, cW, cH, frame);
+  } else {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, cW, cH);
+  }
+
+  // Punch true alpha=0 transparent cutouts where customer photos sit underneath
+  const slots = getTemplateSlots(template, photoConfig);
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000000';
+  for (const slot of slots) {
+    const x = (slot.x / 100) * cW;
+    const y = (slot.y / 100) * cH;
+    const width = (slot.w / 100) * cW;
+    const height = (slot.h / 100) * cH;
+    const radius = Math.min(width, height) * ((photoConfig?.borderRadius ?? 4) / 100);
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, height, radius);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  return canvas.toDataURL('image/png');
+}
+
+export function downloadDataUrl(dataUrl, filename) {
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}

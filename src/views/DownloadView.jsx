@@ -81,6 +81,22 @@ export default function DownloadView({ landingConfig }) {
             </button>
           </div>
         )}
+        {!imgUrl && !vidUrl && (
+          <div className="glass-panel p-6 rounded-3xl border border-white/10 space-y-4">
+            <p className="text-sm text-zinc-300">
+              ไม่พบลิงก์รูปภาพหรือวิดีโอใน URL นี้ กรุณาสแกน QR Code จากหน้าบูธใหม่อีกครั้ง
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = window.location.pathname;
+              }}
+              className="px-5 py-2.5 rounded-xl bg-amber-500 text-zinc-950 font-bold text-xs"
+            >
+              กลับไปหน้าโฟโต้บูธ
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

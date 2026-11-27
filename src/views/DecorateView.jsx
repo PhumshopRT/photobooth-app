@@ -296,7 +296,10 @@ export default function DecorateView({
           style={{
             containerType: 'size',
             aspectRatio: `${vW} / ${vH}`,
-            background: selectedFrame?.baseColor || selectedFrame?.bg || '#ffffff',
+            background:
+              selectedFrame?.type === 'image'
+                ? '#ffffff'
+                : selectedFrame?.baseColor || selectedFrame?.bg || '#ffffff',
           }}
         >
           <FramePatternLayer frame={selectedFrame} width={vW} height={vH} />

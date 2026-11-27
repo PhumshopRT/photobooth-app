@@ -28,9 +28,18 @@ export default function App() {
   });
 
   // Persistent Admin & Studio Configs (100% compatible with existing localStorage keys)
-  const [cloudConfig, setCloudConfig] = useLocalStorage(STORAGE_KEYS.cloud, DEFAULT_CLOUD_CONFIG);
-  const [customFrames, setCustomFrames] = useLocalStorage(STORAGE_KEYS.frames, DEFAULT_FRAMES);
-  const [customStickers, setCustomStickers] = useLocalStorage(STORAGE_KEYS.stickers, DEFAULT_STICKERS);
+  const [cloudConfig, setCloudConfig, cloudSaveError] = useLocalStorage(
+    STORAGE_KEYS.cloud,
+    DEFAULT_CLOUD_CONFIG
+  );
+  const [customFrames, setCustomFrames, framesSaveError] = useLocalStorage(
+    STORAGE_KEYS.frames,
+    DEFAULT_FRAMES
+  );
+  const [customStickers, setCustomStickers, stickersSaveError] = useLocalStorage(
+    STORAGE_KEYS.stickers,
+    DEFAULT_STICKERS
+  );
   const [enabledBuiltinStickerIds, setEnabledBuiltinStickerIds] = useLocalStorage(
     STORAGE_KEYS.enabledBuiltinStickers,
     BUILTIN_STICKERS.map((s) => s.id)
@@ -39,8 +48,21 @@ export default function App() {
     STORAGE_KEYS.landing,
     DEFAULT_LANDING_CONFIG
   );
-  const [photoConfig, setPhotoConfig] = useLocalStorage(STORAGE_KEYS.photo, DEFAULT_PHOTO_CONFIG);
-  const [customLayouts, setCustomLayouts] = useLocalStorage(STORAGE_KEYS.customLayouts, []);
+  const [photoConfig, setPhotoConfig, photoSaveError] = useLocalStorage(
+    STORAGE_KEYS.photo,
+    DEFAULT_PHOTO_CONFIG
+  );
+  const [customLayouts, setCustomLayouts, layoutsSaveError] = useLocalStorage(
+    STORAGE_KEYS.customLayouts,
+    []
+  );
+  const adminSaveError =
+    landingSaveError ||
+    framesSaveError ||
+    stickersSaveError ||
+    layoutsSaveError ||
+    photoSaveError ||
+    cloudSaveError;
 
   // Merge defaults + admin overrides safely
   const templates = useMemo(() => getMergedTemplates(customLayouts), [customLayouts]);
@@ -190,7 +212,7 @@ export default function App() {
           setEnabledBuiltinStickerIds={setEnabledBuiltinStickerIds}
           landingConfig={landingConfig}
           setLandingConfig={setLandingConfig}
-          landingSaveError={landingSaveError}
+          landingSaveError={adminSaveError}
           photoConfig={photoConfig}
           setPhotoConfig={setPhotoConfig}
           cloudConfig={cloudConfig}

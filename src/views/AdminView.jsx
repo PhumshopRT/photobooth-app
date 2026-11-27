@@ -19,7 +19,8 @@ import {
   LANDING_THEME_PRESETS,
   TEMPLATE_STYLE_PRESETS,
 } from '../config/defaults.js';
-import { getPresetOverrideId } from '../lib/storage.js';
+import { getPresetOverrideId, optimizeImageFile } from '../lib/storage.js';
+import { downloadDataUrl, generateBlankStencilDataUrl } from '../lib/stripRenderer.js';
 
 export default function AdminView({
   templates,
@@ -50,19 +51,38 @@ export default function AdminView({
   const [newFrameBg, setNewFrameBg] = useState('#faf6ee');
   const [newFrameText, setNewFrameText] = useState('#292524');
 
-  // Sticker state
+  // Sticker & upload error state
   const [newStickerText, setNewStickerText] = useState('');
+  const [uploadError, setUploadError] = useState('');
   const enabledSet = new Set(
     Array.isArray(enabledBuiltinStickerIds)
       ? enabledBuiltinStickerIds
       : BUILTIN_STICKERS.map((s) => s.id)
   );
 
-  const readFileAsDataUrl = (file, cb) => {
+  const handleOptimizedUpload = async (file, options, cb) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (e) => cb(e.target.result);
-    reader.readAsDataURL(file);
+    setUploadError('');
+    try {
+      const optimized = await optimizeImageFile(file, options);
+      cb(optimized);
+    } catch (err) {
+      setUploadError(err?.message || 'อัปโหลดรูปภาพไม่สำเร็จ');
+    }
+  };
+
+  const downloadBlankTemplate = (tpl, includeFrameStyle = false) => {
+    if (!tpl) return;
+    const frame = frames.find((f) => f.id === tpl.frameId) || null;
+    const dataUrl = generateBlankStencilDataUrl({
+      template: tpl,
+      frame,
+      photoConfig,
+      scale: 1,
+      includeFrameStyle,
+    });
+    const suffix = includeFrameStyle ? 'themed-blank' : 'white-blank';
+    downloadDataUrl(dataUrl, `${tpl.id}-${suffix}-${tpl.vW || 800}x${tpl.vH || 2400}.png`);
   };
 
   // --- TEMPLATE CRUD ---
@@ -184,7 +204,7 @@ export default function AdminView({
         name: newFrameName.trim() || 'กรอบลายอัปโหลด',
         type: 'image',
         src: dataUrl,
-        bg: 'transparent',
+        bg: '#ffffff',
         text: newFrameText,
       },
     ]);
@@ -262,7 +282,9 @@ export default function AdminView({
             <div>
               <h2 className="text-xl sm:text-2xl font-bold text-white">ระบบจัดการหลังบ้าน (Admin)</h2>
               <p className="text-xs text-zinc-400 mt-0.5">
-                {landingSaveError ? `⚠️ ${landingSaveError}` : 'บันทึกอัตโนมัติในเบราว์เซอร์เครื่องนี้'}
+                {uploadError || landingSaveError
+                  ? `⚠️ ${uploadError || landingSaveError}`
+                  : 'บันทึกอัตโนมัติในเบราว์เซอร์เครื่องนี้'}
               </p>
             </div>
           </div>
@@ -389,6 +411,14 @@ export default function AdminView({
                         className="flex-1 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-semibold"
                       >
                         แก้ไข
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => downloadBlankTemplate(tpl, false)}
+                        title="ดาวน์โหลดหน้าเปล่า PNG เจาะช่องรูปโปร่งใส"
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-semibold flex items-center gap-1"
+                      >
+                        <Download className="w-3.5 h-3.5" /> หน้าเปล่า
                       </button>
                       <button
                         type="button"
@@ -560,6 +590,22 @@ export default function AdminView({
                     {editingTpl.brandText}
                   </div>
                 </div>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => downloadBlankTemplate(editingTpl, false)}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-amber-300 font-semibold flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" /> โหลดหน้าเปล่าขาว (PNG)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadBlankTemplate(editingTpl, true)}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" /> โหลดตามสีธีมเปล่า
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -615,11 +661,36 @@ export default function AdminView({
                   accept="image/png"
                   className="hidden"
                   onChange={(e) => {
-                    readFileAsDataUrl(e.target.files?.[0], addOverlayFrame);
+                    handleOptimizedUpload(
+                      e.target.files?.[0],
+                      { maxW: 1200, maxH: 3000, preserveAlpha: true },
+                      addOverlayFrame
+                    );
                     e.target.value = '';
                   }}
                 />
               </label>
+
+              <div className="pt-3 border-t border-white/10 space-y-2">
+                <div className="text-[11px] font-semibold text-zinc-300">
+                  โหลดแม่แบบหน้าเปล่า (PNG เจาะช่องโปร่งใส 800×2400) ไปแต่งเองใน Canva / Photoshop:
+                </div>
+                <div className="space-y-1.5">
+                  {templates.map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => downloadBlankTemplate(tpl, false)}
+                      className="w-full px-3 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-left flex items-center justify-between text-zinc-200 transition"
+                    >
+                      <span className="truncate">{tpl.name}</span>
+                      <span className="text-amber-300 font-semibold flex items-center gap-1 shrink-0 ml-2">
+                        <Download className="w-3.5 h-3.5" /> PNG
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-5 space-y-3">
@@ -741,7 +812,11 @@ export default function AdminView({
                     accept="image/png,image/jpeg,image/webp"
                     className="hidden"
                     onChange={(e) => {
-                      readFileAsDataUrl(e.target.files?.[0], (url) => setStickers([...stickers, url]));
+                      handleOptimizedUpload(
+                        e.target.files?.[0],
+                        { maxW: 512, maxH: 512, preserveAlpha: true },
+                        (url) => setStickers([...stickers, url])
+                      );
                       e.target.value = '';
                     }}
                   />
@@ -893,8 +968,10 @@ export default function AdminView({
                     accept="image/*"
                     className="hidden"
                     onChange={(e) => {
-                      readFileAsDataUrl(e.target.files?.[0], (url) =>
-                        setLandingConfig({ ...landingConfig, bgImage: url })
+                      handleOptimizedUpload(
+                        e.target.files?.[0],
+                        { maxW: 1920, maxH: 1920, preserveAlpha: false, quality: 0.85 },
+                        (url) => setLandingConfig({ ...landingConfig, bgImage: url })
                       );
                       e.target.value = '';
                     }}

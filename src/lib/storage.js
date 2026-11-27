@@ -154,3 +154,59 @@ export function getMergedFrames(savedFrames = []) {
   const customOnly = safeSaved.filter((f) => !defaultIds.has(f.id));
   return [...defaults, ...customOnly];
 }
+
+/**
+ * Optimizes uploaded images before storing in localStorage to prevent QuotaExceededError,
+ * preserving full alpha transparency when preserveAlpha is true.
+ */
+export function optimizeImageFile(
+  file,
+  { maxW = 1200, maxH = 3000, preserveAlpha = true, quality = 0.88 } = {}
+) {
+  return new Promise((resolve, reject) => {
+    if (!file) {
+      reject(new Error('ไม่พบไฟล์รูปภาพ'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('อ่านไฟล์รูปภาพไม่สำเร็จ'));
+    reader.onload = (ev) => {
+      const rawUrl = String(ev.target?.result || '');
+      const img = new Image();
+      img.onerror = () => reject(new Error('ไฟล์รูปภาพเสียหายหรือไม่รองรับ'));
+      img.onload = () => {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          resolve(rawUrl);
+          return;
+        }
+        const ratio = Math.min(1, maxW / w, maxH / h);
+        const targetW = Math.max(1, Math.round(w * ratio));
+        const targetH = Math.max(1, Math.round(h * ratio));
+
+        // Keep original file verbatim when already compact and within target bounds
+        if (ratio === 1 && file.size <= 450 * 1024 && (preserveAlpha || file.type === 'image/jpeg')) {
+          resolve(rawUrl);
+          return;
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.clearRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+
+        const mime = preserveAlpha ? 'image/png' : 'image/jpeg';
+        resolve(canvas.toDataURL(mime, preserveAlpha ? undefined : quality));
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}

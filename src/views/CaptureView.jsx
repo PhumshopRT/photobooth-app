@@ -88,9 +88,17 @@ export default function CaptureView({ template, timerSeconds = 5, photoConfig, o
         }
         streamRef.current = stream;
         if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-          setCameraState('ready');
+          const video = videoRef.current;
+          video.muted = true;
+          video.srcObject = stream;
+          await video.play().catch(() => {});
+
+          // Wait briefly until the video stream reports non-zero frame dimensions
+          const deadline = Date.now() + 2500;
+          while (active && video.videoWidth === 0 && Date.now() < deadline) {
+            await wait(50);
+          }
+          if (active) setCameraState('ready');
         }
         if (navigator.mediaDevices?.enumerateDevices) {
           const list = await navigator.mediaDevices.enumerateDevices();
@@ -196,6 +204,7 @@ export default function CaptureView({ template, timerSeconds = 5, photoConfig, o
       const videoBlob = await recCtrl.stop();
       recorderCtrlRef.current = null;
       await wait(350);
+      if (!sequenceRunningRef.current) return;
       onComplete(collected, videoBlob);
     } catch (err) {
       await recCtrl.stop();
