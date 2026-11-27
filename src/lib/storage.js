@@ -1,0 +1,156 @@
+import { useEffect, useRef, useState } from 'react';
+import { DEFAULT_FRAMES, DEFAULT_TEMPLATES } from '../config/defaults.js';
+
+export const STORAGE_KEYS = {
+  cloud: 'studio-booth-cloud',
+  frames: 'studio-booth-frames',
+  stickers: 'studio-booth-stickers',
+  enabledBuiltinStickers: 'studio-booth-enabled-stickers',
+  landing: 'studio-booth-landing',
+  photo: 'studio-booth-photo',
+  customLayouts: 'studio-booth-custom-layouts',
+};
+
+export function useLocalStorage(key, initialValue) {
+  const mergeValue = (value) => {
+    if (Array.isArray(initialValue)) {
+      return Array.isArray(value) ? value : initialValue;
+    }
+    if (
+      initialValue &&
+      typeof initialValue === 'object' &&
+      !Array.isArray(initialValue) &&
+      value &&
+      typeof value === 'object' &&
+      !Array.isArray(value)
+    ) {
+      return { ...initialValue, ...value };
+    }
+    return value ?? initialValue;
+  };
+
+  const initialRef = useRef(initialValue);
+  const mergeRef = useRef(mergeValue);
+  initialRef.current = initialValue;
+  mergeRef.current = mergeValue;
+
+  const [storedValue, setStoredValue] = useState(() => {
+    try {
+      const item = window.localStorage.getItem(key);
+      return item ? mergeValue(JSON.parse(item)) : initialValue;
+    } catch {
+      return initialValue;
+    }
+  });
+
+  const [storageError, setStorageError] = useState('');
+
+  const setValue = (value) => {
+    try {
+      const valueToStore = value instanceof Function ? value(storedValue) : value;
+      setStoredValue(mergeValue(valueToStore));
+      window.localStorage.setItem(key, JSON.stringify(valueToStore));
+      setStorageError('');
+    } catch (error) {
+      setStorageError(
+        error?.name === 'QuotaExceededError'
+          ? 'พื้นที่จัดเก็บในเบราว์เซอร์เต็ม กรุณาลดขนาดรูปที่อัปโหลดหรือส่งออกข้อมูลสำรอง'
+          : 'เบราว์เซอร์ไม่สามารถบันทึกการตั้งค่าได้ กรุณาตรวจสอบสิทธิ์การจัดเก็บ'
+      );
+    }
+  };
+
+  useEffect(() => {
+    const onStorage = (event) => {
+      if (event.key !== key) return;
+      try {
+        setStoredValue(event.newValue ? mergeRef.current(JSON.parse(event.newValue)) : initialRef.current);
+      } catch {
+        // Preserve current state on malformed external write
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [key]);
+
+  return [storedValue, setValue, storageError];
+}
+
+export function sanitizeTemplate(tpl) {
+  if (!tpl || typeof tpl !== 'object') return null;
+  const slots = Array.isArray(tpl.slots) && tpl.slots.length > 0 ? tpl.slots : null;
+  if (!slots) return null;
+  const shots = slots.length;
+  const rawCapture = Number(tpl.captureCount);
+  const captureCount = Number.isFinite(rawCapture) && rawCapture >= shots
+    ? Math.min(10, Math.round(rawCapture))
+    : Math.min(8, shots + 2);
+
+  return {
+    ...tpl,
+    id: String(tpl.id || `tpl_${Date.now()}`),
+    name: String(tpl.name || 'เทมเพลตใหม่'),
+    shots,
+    captureCount,
+    vW: Number(tpl.vW) || 800,
+    vH: Number(tpl.vH) || 2400,
+    slots: slots.map((s, idx) => ({
+      id: idx,
+      x: Math.max(0, Math.min(95, Number(s.x) || 0)),
+      y: Math.max(0, Math.min(95, Number(s.y) || 0)),
+      w: Math.max(5, Math.min(100, Number(s.w) || 40)),
+      h: Math.max(5, Math.min(100, Number(s.h) || 20)),
+    })),
+    frameId: tpl.frameId || DEFAULT_FRAMES[0].id,
+    brandText: typeof tpl.brandText === 'string' ? tpl.brandText : 'STUDIO BOOTH',
+    decorations: Array.isArray(tpl.decorations) ? tpl.decorations : [],
+    texts: Array.isArray(tpl.texts) ? tpl.texts : [],
+    enabled: tpl.enabled !== false,
+    badge: tpl.badge || `${shots} ช่อง · ถ่าย ${captureCount} ใบ`,
+  };
+}
+
+export function getPresetOverrideId(id) {
+  return `preset_${id}`;
+}
+
+/**
+ * Merges built-in templates with admin overrides and admin-created templates.
+ * Respects backward compatibility with legacy 'preset_<id>' records.
+ */
+export function getMergedTemplates(savedCustomLayouts = []) {
+  const safeSaved = Array.isArray(savedCustomLayouts)
+    ? savedCustomLayouts.map(sanitizeTemplate).filter(Boolean)
+    : [];
+
+  const presets = DEFAULT_TEMPLATES.map((base) => {
+    const override = safeSaved.find(
+      (item) => item.id === getPresetOverrideId(base.id) || item.sourceLayoutId === base.id
+    );
+    if (!override) return base;
+    return sanitizeTemplate({
+      ...base,
+      ...override,
+      id: base.id,
+      presetOverride: true,
+    });
+  });
+
+  const customOnly = safeSaved.filter(
+    (item) =>
+      !item.presetOverride &&
+      !DEFAULT_TEMPLATES.some((base) => item.id === getPresetOverrideId(base.id) || item.id === base.id)
+  );
+
+  return [...presets, ...customOnly];
+}
+
+export function getMergedFrames(savedFrames = []) {
+  const safeSaved = Array.isArray(savedFrames) ? savedFrames.filter((f) => f && f.id) : [];
+  const savedById = new Map(safeSaved.map((f) => [f.id, f]));
+
+  const defaults = DEFAULT_FRAMES.map((df) => savedById.get(df.id) || df);
+  const defaultIds = new Set(DEFAULT_FRAMES.map((df) => df.id));
+  const customOnly = safeSaved.filter((f) => !defaultIds.has(f.id));
+  return [...defaults, ...customOnly];
+}

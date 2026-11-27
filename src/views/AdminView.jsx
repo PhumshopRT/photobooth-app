@@ -1,0 +1,951 @@
+import React, { useState } from 'react';
+import {
+  Cloud,
+  Download,
+  Grid3X3,
+  ImagePlus,
+  LayoutTemplate,
+  Paintbrush,
+  Plus,
+  RefreshCcw,
+  Smile,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  BUILTIN_STICKERS,
+  DEFAULT_FRAMES,
+  DEFAULT_TEMPLATES,
+  LANDING_THEME_PRESETS,
+  TEMPLATE_STYLE_PRESETS,
+} from '../config/defaults.js';
+import { getPresetOverrideId } from '../lib/storage.js';
+
+export default function AdminView({
+  templates,
+  customLayouts,
+  setCustomLayouts,
+  frames,
+  setFrames,
+  stickers,
+  setStickers,
+  enabledBuiltinStickerIds,
+  setEnabledBuiltinStickerIds,
+  landingConfig,
+  setLandingConfig,
+  landingSaveError,
+  photoConfig,
+  setPhotoConfig,
+  cloudConfig,
+  setCloudConfig,
+  onBack,
+}) {
+  const [activeTab, setActiveTab] = useState('templates'); // 'templates' | 'frames' | 'stickers' | 'studio' | 'cloud'
+
+  // Template editor state
+  const [editingTpl, setEditingTpl] = useState(null);
+
+  // Frame creation state
+  const [newFrameName, setNewFrameName] = useState('');
+  const [newFrameBg, setNewFrameBg] = useState('#faf6ee');
+  const [newFrameText, setNewFrameText] = useState('#292524');
+
+  // Sticker state
+  const [newStickerText, setNewStickerText] = useState('');
+  const enabledSet = new Set(
+    Array.isArray(enabledBuiltinStickerIds)
+      ? enabledBuiltinStickerIds
+      : BUILTIN_STICKERS.map((s) => s.id)
+  );
+
+  const readFileAsDataUrl = (file, cb) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => cb(e.target.result);
+    reader.readAsDataURL(file);
+  };
+
+  // --- TEMPLATE CRUD ---
+  const startEditTemplate = (tpl) => {
+    setEditingTpl({
+      ...tpl,
+      captureCount: tpl.captureCount || tpl.shots + 2,
+      slots: (tpl.slots || []).map((s) => ({ ...s })),
+    });
+  };
+
+  const startCreateTemplate = (preset) => {
+    setEditingTpl({
+      id: `custom_${Date.now()}`,
+      name: `เทมเพลตใหม่ (${preset.shots} รูป)`,
+      description: `เลือก ${preset.shots} ใบ จากการถ่าย ${preset.defaultCaptureCount} ใบ`,
+      shots: preset.shots,
+      captureCount: preset.defaultCaptureCount,
+      vW: preset.vW,
+      vH: preset.vH,
+      slots: preset.slots.map((s) => ({ ...s })),
+      frameId: frames[0]?.id || DEFAULT_FRAMES[0].id,
+      brandText: landingConfig?.brandText || 'STUDIO BOOTH',
+      decorations: [],
+      enabled: true,
+      isNew: true,
+    });
+  };
+
+  const applyPresetSlotsToEditing = (presetId) => {
+    const preset = TEMPLATE_STYLE_PRESETS.find((p) => p.id === presetId);
+    if (!preset || !editingTpl) return;
+    setEditingTpl({
+      ...editingTpl,
+      vW: preset.vW,
+      vH: preset.vH,
+      shots: preset.shots,
+      captureCount: Math.max(preset.shots, preset.defaultCaptureCount),
+      slots: preset.slots.map((s) => ({ ...s })),
+    });
+  };
+
+  const saveEditingTemplate = () => {
+    if (!editingTpl || !editingTpl.name.trim()) return;
+    const isBuiltIn = DEFAULT_TEMPLATES.some((d) => d.id === editingTpl.id);
+    const saveId = isBuiltIn ? getPresetOverrideId(editingTpl.id) : editingTpl.id;
+    const payload = {
+      ...editingTpl,
+      id: saveId,
+      ...(isBuiltIn ? { presetOverride: true, sourceLayoutId: editingTpl.id } : {}),
+      shots: editingTpl.slots.length,
+      captureCount: Math.max(editingTpl.slots.length, Number(editingTpl.captureCount) || editingTpl.slots.length),
+      badge: `${editingTpl.slots.length} ช่อง · ถ่าย ${Math.max(editingTpl.slots.length, Number(editingTpl.captureCount))} ใบ`,
+    };
+    delete payload.isNew;
+
+    setCustomLayouts((prev) => {
+      const list = Array.isArray(prev) ? prev : [];
+      const idx = list.findIndex((item) => item.id === saveId);
+      if (idx >= 0) return list.map((item, i) => (i === idx ? payload : item));
+      return [...list, payload];
+    });
+    setEditingTpl(null);
+  };
+
+  const toggleTemplateEnabled = (tpl) => {
+    const isBuiltIn = DEFAULT_TEMPLATES.some((d) => d.id === tpl.id);
+    const saveId = isBuiltIn ? getPresetOverrideId(tpl.id) : tpl.id;
+    const nextEnabled = tpl.enabled === false;
+    const payload = {
+      ...tpl,
+      id: saveId,
+      ...(isBuiltIn ? { presetOverride: true, sourceLayoutId: tpl.id } : {}),
+      enabled: nextEnabled,
+    };
+    setCustomLayouts((prev) => {
+      const list = Array.isArray(prev) ? prev : [];
+      const idx = list.findIndex((item) => item.id === saveId);
+      if (idx >= 0) return list.map((item, i) => (i === idx ? payload : item));
+      return [...list, payload];
+    });
+  };
+
+  const deleteCustomTemplate = (tplId) => {
+    setCustomLayouts((prev) =>
+      (Array.isArray(prev) ? prev : []).filter(
+        (item) => item.id !== tplId && item.id !== getPresetOverrideId(tplId)
+      )
+    );
+  };
+
+  const resetTemplatesToDefault = () => {
+    if (window.confirm('รีเซ็ตเทมเพลตทั้งหมดกลับเป็นค่าเริ่มต้นหรือไม่?')) {
+      setCustomLayouts([]);
+    }
+  };
+
+  // --- FRAMES CRUD ---
+  const addColorFrame = () => {
+    if (!newFrameName.trim()) return;
+    setFrames([
+      ...frames,
+      {
+        id: `fr_${Date.now()}`,
+        name: newFrameName.trim(),
+        type: 'color',
+        bg: newFrameBg,
+        text: newFrameText,
+      },
+    ]);
+    setNewFrameName('');
+  };
+
+  const addOverlayFrame = (dataUrl) => {
+    setFrames([
+      ...frames,
+      {
+        id: `fr_${Date.now()}`,
+        name: newFrameName.trim() || 'กรอบลายอัปโหลด',
+        type: 'image',
+        src: dataUrl,
+        bg: 'transparent',
+        text: newFrameText,
+      },
+    ]);
+    setNewFrameName('');
+  };
+
+  const deleteFrame = (id) => {
+    if (DEFAULT_FRAMES.some((df) => df.id === id)) return;
+    setFrames(frames.filter((f) => f.id !== id));
+  };
+
+  // --- SETTINGS EXPORT / IMPORT ---
+  const exportJson = () => {
+    const data = JSON.stringify(
+      {
+        version: 3,
+        frames,
+        stickers,
+        enabledBuiltinStickerIds,
+        landingConfig,
+        photoConfig,
+        cloudConfig,
+        customLayouts,
+      },
+      null,
+      2
+    );
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'photobooth-backup.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importJson = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const d = JSON.parse(ev.target.result);
+        if (d.frames) setFrames(d.frames);
+        if (d.stickers) setStickers(d.stickers);
+        if (Array.isArray(d.enabledBuiltinStickerIds)) {
+          setEnabledBuiltinStickerIds(d.enabledBuiltinStickerIds);
+        }
+        if (d.landingConfig) setLandingConfig(d.landingConfig);
+        if (d.photoConfig) setPhotoConfig(d.photoConfig);
+        if (d.cloudConfig) setCloudConfig(d.cloudConfig);
+        if (d.customLayouts) setCustomLayouts(d.customLayouts);
+        alert('นำเข้าการตั้งค่าเรียบร้อยแล้ว');
+      } catch {
+        alert('ไฟล์ JSON ไม่ถูกต้อง');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  return (
+    <div className="min-h-[100dvh] bg-zinc-950 text-zinc-100 p-4 sm:p-8 overflow-y-auto">
+      <div className="max-w-5xl mx-auto space-y-6">
+        {/* Header */}
+        <header className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/10">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              className="p-2.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div>
+              <h2 className="text-xl sm:text-2xl font-bold text-white">ระบบจัดการหลังบ้าน (Admin)</h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                {landingSaveError ? `⚠️ ${landingSaveError}` : 'บันทึกอัตโนมัติในเบราว์เซอร์เครื่องนี้'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs">
+            <label className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 cursor-pointer flex items-center gap-1.5 font-semibold">
+              <Download className="w-3.5 h-3.5 rotate-180" /> นำเข้า JSON
+              <input type="file" accept=".json" className="hidden" onChange={importJson} />
+            </label>
+            <button
+              type="button"
+              onClick={exportJson}
+              className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" /> สำรองข้อมูล JSON
+            </button>
+          </div>
+        </header>
+
+        {/* Tab Nav */}
+        <nav className="flex gap-2 overflow-x-auto pb-1 no-scrollbar border-b border-white/10 text-xs font-semibold">
+          {[
+            { id: 'templates', label: 'เทมเพลต (จำนวนถ่าย/ช่อง)', icon: Grid3X3 },
+            { id: 'frames', label: 'กรอบรูป & ธีมสี', icon: LayoutTemplate },
+            { id: 'stickers', label: 'สติกเกอร์', icon: Smile },
+            { id: 'studio', label: 'หน้าแรก & ค่าเริ่มต้น', icon: Paintbrush },
+            { id: 'cloud', label: 'Cloudinary (QR)', icon: Cloud },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setEditingTpl(null);
+                }}
+                className={`px-4 py-2.5 rounded-t-xl flex items-center gap-2 shrink-0 border-b-2 transition ${
+                  active
+                    ? 'border-amber-400 bg-zinc-900 text-amber-300'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* TAB 1: TEMPLATES */}
+        {activeTab === 'templates' && !editingTpl && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-white">จัดการเทมเพลตและจำนวนรูปถ่ายเผื่อเลือก</h3>
+                <p className="text-xs text-zinc-400">
+                  กำหนดได้ว่าเทมเพลตนี้ใช้กี่ช่องรูป และให้กล้องถ่ายกี่ใบก่อนเข้าหน้าคัดเลือก
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={resetTemplatesToDefault}
+                  className="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-300 flex items-center gap-1"
+                >
+                  <RefreshCcw className="w-3.5 h-3.5" /> รีเซ็ตค่าเริ่มต้น
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startCreateTemplate(TEMPLATE_STYLE_PRESETS[0])}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" /> เพิ่มเทมเพลตใหม่
+                </button>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {templates.map((tpl) => {
+                const fr = frames.find((f) => f.id === tpl.frameId) || frames[0];
+                const isCustomOnly = !DEFAULT_TEMPLATES.some((d) => d.id === tpl.id);
+                return (
+                  <div
+                    key={tpl.id}
+                    className={`rounded-2xl border p-4 space-y-3 ${
+                      tpl.enabled !== false
+                        ? 'bg-zinc-900/70 border-white/10'
+                        : 'bg-zinc-950/60 border-zinc-800 opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div
+                        className="w-14 shrink-0 rounded-lg border border-white/15 relative overflow-hidden"
+                        style={{
+                          aspectRatio: `${tpl.vW || 800} / ${tpl.vH || 2400}`,
+                          background: fr?.baseColor || fr?.bg || '#18181b',
+                        }}
+                      >
+                        {(tpl.slots || []).map((s, idx) => (
+                          <div
+                            key={idx}
+                            className="absolute bg-amber-400/75 rounded-[1px]"
+                            style={{ left: `${s.x}%`, top: `${s.y}%`, width: `${s.w}%`, height: `${s.h}%` }}
+                          />
+                        ))}
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="font-bold text-sm text-white truncate">{tpl.name}</div>
+                        <div className="text-xs text-amber-300 font-semibold">
+                          ถ่าย {tpl.captureCount} ใบ → เลือก {tpl.shots} ใบ
+                        </div>
+                        <div className="text-xs text-zinc-400 truncate">
+                          กรอบเริ่มต้น: {fr?.name || tpl.frameId}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-white/10 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => startEditTemplate(tpl)}
+                        className="flex-1 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-semibold"
+                      >
+                        แก้ไข
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleTemplateEnabled(tpl)}
+                        className={`px-3 py-1.5 rounded-lg font-semibold ${
+                          tpl.enabled !== false
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-zinc-800 text-zinc-400'
+                        }`}
+                      >
+                        {tpl.enabled !== false ? 'เปิดใช้อยู่' : 'ซ่อนอยู่'}
+                      </button>
+                      {isCustomOnly && (
+                        <button
+                          type="button"
+                          onClick={() => deleteCustomTemplate(tpl.id)}
+                          className="p-1.5 rounded-lg bg-rose-500/15 text-rose-300"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* TEMPLATE EDITOR FORM */}
+        {activeTab === 'templates' && editingTpl && (
+          <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-5 space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <h3 className="text-base font-bold text-amber-300">แก้ไขเทมเพลต: {editingTpl.name}</h3>
+              <div className="flex gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setEditingTpl(null)}
+                  className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-200 font-semibold"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="button"
+                  onClick={saveEditingTemplate}
+                  className="px-5 py-2 rounded-xl bg-amber-500 text-zinc-950 font-bold"
+                >
+                  บันทึกเทมเพลต
+                </button>
+              </div>
+            </div>
+
+            <div className="grid md:grid-cols-2 gap-5 text-xs">
+              <div className="space-y-4">
+                <div>
+                  <label className="text-zinc-400 block mb-1">ชื่อเทมเพลต</label>
+                  <input
+                    type="text"
+                    value={editingTpl.name}
+                    onChange={(e) => setEditingTpl({ ...editingTpl, name: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-zinc-400 block mb-1">คำอธิบายสั้น</label>
+                  <input
+                    type="text"
+                    value={editingTpl.description || ''}
+                    onChange={(e) => setEditingTpl({ ...editingTpl, description: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-zinc-400 block mb-1.5">โครงสร้างช่องรูป (คลิกเปลี่ยนจำนวนช่อง)</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {TEMPLATE_STYLE_PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => applyPresetSlotsToEditing(p.id)}
+                        className={`p-2.5 rounded-xl border text-left transition ${
+                          editingTpl.slots.length === p.shots && editingTpl.vW === p.vW
+                            ? 'border-amber-400 bg-amber-500/15 text-amber-200 font-semibold'
+                            : 'border-zinc-800 bg-zinc-950 text-zinc-300'
+                        }`}
+                      >
+                        {p.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-zinc-400 block mb-1">
+                    จำนวนรูปที่ให้กล้องถ่ายเผื่อเลือก (ต้องมากกว่าหรือเท่ากับ {editingTpl.slots.length} ช่อง)
+                  </label>
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="range"
+                      min={editingTpl.slots.length}
+                      max="8"
+                      step="1"
+                      value={editingTpl.captureCount}
+                      onChange={(e) =>
+                        setEditingTpl({ ...editingTpl, captureCount: Number(e.target.value) })
+                      }
+                      className="flex-1 accent-amber-500"
+                    />
+                    <span className="px-3 py-1.5 rounded-lg bg-zinc-950 border border-amber-500/40 font-mono text-amber-300 font-bold">
+                      ถ่าย {editingTpl.captureCount} ใบ → เลือก {editingTpl.slots.length} ใบ
+                    </span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-zinc-400 block mb-1">กรอบ / ธีมสีเริ่มต้นของเทมเพลตนี้</label>
+                  <select
+                    value={editingTpl.frameId}
+                    onChange={(e) => setEditingTpl({ ...editingTpl, frameId: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                  >
+                    {frames.map((fr) => (
+                      <option key={fr.id} value={fr.id}>
+                        {fr.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-zinc-400 block mb-1">ข้อความใต้กรอบเริ่มต้น</label>
+                  <input
+                    type="text"
+                    value={editingTpl.brandText || ''}
+                    onChange={(e) => setEditingTpl({ ...editingTpl, brandText: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                  />
+                </div>
+              </div>
+
+              {/* Right: Live Mini Preview & Slot Coordinates */}
+              <div className="bg-zinc-950/70 rounded-2xl border border-zinc-800 p-4 flex flex-col items-center justify-center gap-3">
+                <div className="text-zinc-400 font-semibold">ตัวอย่างสัดส่วนเทมเพลต</div>
+                <div
+                  className="w-40 rounded-xl relative overflow-hidden border border-white/20 shadow-xl"
+                  style={{
+                    aspectRatio: `${editingTpl.vW} / ${editingTpl.vH}`,
+                    background:
+                      frames.find((f) => f.id === editingTpl.frameId)?.baseColor ||
+                      frames.find((f) => f.id === editingTpl.frameId)?.bg ||
+                      '#ffffff',
+                  }}
+                >
+                  {editingTpl.slots.map((s, idx) => (
+                    <div
+                      key={idx}
+                      className="absolute bg-amber-500/40 border border-amber-400 flex items-center justify-center font-bold text-white"
+                      style={{ left: `${s.x}%`, top: `${s.y}%`, width: `${s.w}%`, height: `${s.h}%` }}
+                    >
+                      {idx + 1}
+                    </div>
+                  ))}
+                  <div
+                    className="absolute bottom-[2.5%] left-0 right-0 text-center text-[10px] font-bold truncate px-2"
+                    style={{ color: frames.find((f) => f.id === editingTpl.frameId)?.text || '#111' }}
+                  >
+                    {editingTpl.brandText}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: FRAMES & COLOR THEMES */}
+        {activeTab === 'frames' && (
+          <div className="grid md:grid-cols-[340px_1fr] gap-6 text-xs">
+            <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-5 space-y-4">
+              <h3 className="text-sm font-bold text-amber-300">สร้างสีกรอบ / อัปโหลดกรอบ PNG</h3>
+              <div>
+                <label className="text-zinc-400 block mb-1">ชื่อธีม / กรอบรูป</label>
+                <input
+                  type="text"
+                  value={newFrameName}
+                  onChange={(e) => setNewFrameName(e.target.value)}
+                  placeholder="เช่น เขียวมิ้นต์พาสเทล"
+                  className="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-zinc-400 block mb-1">สีพื้นหลัง</label>
+                  <input
+                    type="color"
+                    value={newFrameBg}
+                    onChange={(e) => setNewFrameBg(e.target.value)}
+                    className="w-full h-10 rounded cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <label className="text-zinc-400 block mb-1">สีตัวอักษร</label>
+                  <input
+                    type="color"
+                    value={newFrameText}
+                    onChange={(e) => setNewFrameText(e.target.value)}
+                    className="w-full h-10 rounded cursor-pointer"
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={addColorFrame}
+                className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" /> เพิ่มกรอบสีนี้
+              </button>
+
+              <label className="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-amber-500/30 text-amber-300 font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                <ImagePlus className="w-4 h-4" /> อัปโหลดกรอบ PNG ทับหน้า
+                <input
+                  type="file"
+                  accept="image/png"
+                  className="hidden"
+                  onChange={(e) => {
+                    readFileAsDataUrl(e.target.files?.[0], addOverlayFrame);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+
+            <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-5 space-y-3">
+              <h3 className="text-sm font-bold text-white">กรอบรูปทั้งหมด ({frames.length})</h3>
+              <div className="grid sm:grid-cols-2 gap-3 max-h-[60vh] overflow-y-auto pr-1">
+                {frames.map((fr) => {
+                  const isDefault = DEFAULT_FRAMES.some((d) => d.id === fr.id);
+                  return (
+                    <div
+                      key={fr.id}
+                      className="p-3 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className="w-10 h-10 rounded-lg border border-white/15 shrink-0 overflow-hidden"
+                          style={{ background: fr.type === 'image' ? '#18181b' : fr.bg }}
+                        >
+                          {fr.type === 'image' && fr.src && (
+                            <img src={fr.src} alt="" className="w-full h-full object-cover" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white truncate">{fr.name}</div>
+                          <div className="text-zinc-500">{isDefault ? 'ธีมมาตรฐาน' : 'ธีมที่สร้างเอง'}</div>
+                        </div>
+                      </div>
+                      {!isDefault && (
+                        <button
+                          type="button"
+                          onClick={() => deleteFrame(fr.id)}
+                          className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: STICKERS */}
+        {activeTab === 'stickers' && (
+          <div className="space-y-5 text-xs">
+            <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-amber-300">สติกเกอร์ลายเส้นในตัว ({BUILTIN_STICKERS.length} ชิ้น)</h3>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEnabledBuiltinStickerIds(BUILTIN_STICKERS.map((s) => s.id))}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-800 text-amber-300 font-semibold"
+                  >
+                    เปิดทั้งหมด
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnabledBuiltinStickerIds([])}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-800 text-zinc-400 font-semibold"
+                  >
+                    ปิดทั้งหมด
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 max-h-64 overflow-y-auto pr-1">
+                {BUILTIN_STICKERS.map((st) => {
+                  const enabled = enabledSet.has(st.id);
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        const next = enabled
+                          ? [...enabledSet].filter((id) => id !== st.id)
+                          : [...enabledSet, st.id];
+                        setEnabledBuiltinStickerIds(next);
+                      }}
+                      className={`p-2 rounded-xl border flex items-center gap-2.5 text-left transition ${
+                        enabled
+                          ? 'border-amber-400/50 bg-amber-500/10'
+                          : 'border-zinc-800 bg-zinc-950 opacity-50'
+                      }`}
+                    >
+                      <img src={st.dataUri} alt="" className="w-8 h-8 object-contain shrink-0" />
+                      <span className="truncate flex-1 text-zinc-200">{st.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-5 space-y-4">
+              <h3 className="text-sm font-bold text-white">สติกเกอร์เพิ่มเติม / อัปโหลด PNG</h3>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={newStickerText}
+                  onChange={(e) => setNewStickerText(e.target.value)}
+                  placeholder="ใส่อีโมจิหรือข้อความสั้นๆ..."
+                  className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newStickerText.trim()) return;
+                    setStickers([...stickers, newStickerText.trim()]);
+                    setNewStickerText('');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-500 text-zinc-950 font-bold"
+                >
+                  เพิ่มสติกเกอร์
+                </button>
+                <label className="px-4 py-2 rounded-xl bg-zinc-800 border border-amber-500/30 text-amber-300 font-bold cursor-pointer flex items-center gap-1.5">
+                  <ImagePlus className="w-4 h-4" /> อัปโหลด PNG
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      readFileAsDataUrl(e.target.files?.[0], (url) => setStickers([...stickers, url]));
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-8 gap-2.5">
+                {stickers.map((st, idx) => (
+                  <div
+                    key={idx}
+                    className="relative aspect-square rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-center text-2xl group"
+                  >
+                    {typeof st === 'string' && st.startsWith('data:image') ? (
+                      <img src={st} alt="" className="w-full h-full object-contain p-1.5" />
+                    ) : (
+                      <span>{st}</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setStickers(stickers.filter((_, i) => i !== idx))}
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: STUDIO & LANDING SETTINGS */}
+        {activeTab === 'studio' && (
+          <div className="grid md:grid-cols-2 gap-5 text-xs">
+            <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-5 space-y-4">
+              <h3 className="text-sm font-bold text-amber-300">ธีมหน้าเว็บ &amp; ข้อความร้าน</h3>
+              <div className="grid grid-cols-3 gap-2">
+                {Object.entries(LANDING_THEME_PRESETS).map(([key, preset]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setLandingConfig({ ...landingConfig, ...preset })}
+                    className={`p-2.5 rounded-xl border font-semibold ${
+                      landingConfig?.theme === key
+                        ? 'border-amber-400 bg-amber-500/15 text-amber-200'
+                        : 'border-zinc-800 bg-zinc-950 text-zinc-300'
+                    }`}
+                  >
+                    {preset.brandText}
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <label className="text-zinc-400 block mb-1">ชื่อหัวข้อหน้าร้าน</label>
+                <input
+                  type="text"
+                  value={landingConfig?.title || ''}
+                  onChange={(e) => setLandingConfig({ ...landingConfig, title: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                />
+              </div>
+
+              <div>
+                <label className="text-zinc-400 block mb-1">คำอธิบาย</label>
+                <input
+                  type="text"
+                  value={landingConfig?.subtitle || ''}
+                  onChange={(e) => setLandingConfig({ ...landingConfig, subtitle: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                />
+              </div>
+
+              <div>
+                <label className="text-zinc-400 block mb-1">ชื่อแบรนด์เริ่มต้น (บนหัวเว็บ &amp; ท้ายรูป)</label>
+                <input
+                  type="text"
+                  value={landingConfig?.brandText || ''}
+                  onChange={(e) => setLandingConfig({ ...landingConfig, brandText: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                />
+              </div>
+
+              <div>
+                <label className="text-zinc-400 block mb-1">ฟอนต์ (Font Family)</label>
+                <select
+                  value={landingConfig?.fontFamily || 'Kanit'}
+                  onChange={(e) => setLandingConfig({ ...landingConfig, fontFamily: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                >
+                  <option value="Kanit">Kanit (มาตรฐาน)</option>
+                  <option value="Prompt">Prompt (โมเดิร์น)</option>
+                  <option value="Mali">Mali (ลายมือ)</option>
+                  <option value="Chonburi">Chonburi (คลาสสิก)</option>
+                  <option value="Sarabun">Sarabun (ทางการ)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-5 space-y-4">
+              <h3 className="text-sm font-bold text-amber-300">ค่าเริ่มต้นของกรอบภาพ</h3>
+              <div>
+                <div className="flex justify-between mb-1">
+                  <span className="text-zinc-300">ความมนมุมรูปเริ่มต้น</span>
+                  <span className="font-mono text-amber-300">{photoConfig.borderRadius}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="35"
+                  value={photoConfig.borderRadius}
+                  onChange={(e) => setPhotoConfig({ ...photoConfig, borderRadius: Number(e.target.value) })}
+                  className="w-full accent-amber-500"
+                />
+              </div>
+              <div>
+                <div className="flex justify-between mb-1">
+                  <span className="text-zinc-300">ขอบนอกเริ่มต้น (Padding)</span>
+                  <span className="font-mono text-amber-300">{photoConfig.padding}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="2"
+                  max="14"
+                  value={photoConfig.padding}
+                  onChange={(e) => setPhotoConfig({ ...photoConfig, padding: Number(e.target.value) })}
+                  className="w-full accent-amber-500"
+                />
+              </div>
+              <div>
+                <div className="flex justify-between mb-1">
+                  <span className="text-zinc-300">ระยะห่างช่องรูปเริ่มต้น</span>
+                  <span className="font-mono text-amber-300">{photoConfig.spacing}%</span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="12"
+                  value={photoConfig.spacing}
+                  onChange={(e) => setPhotoConfig({ ...photoConfig, spacing: Number(e.target.value) })}
+                  className="w-full accent-amber-500"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-zinc-800 space-y-2">
+                <label className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 font-bold cursor-pointer inline-flex items-center gap-2">
+                  <ImagePlus className="w-4 h-4" /> อัปโหลดรูปพื้นหลังหน้าเว็บ
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      readFileAsDataUrl(e.target.files?.[0], (url) =>
+                        setLandingConfig({ ...landingConfig, bgImage: url })
+                      );
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                {landingConfig?.bgImage && (
+                  <button
+                    type="button"
+                    onClick={() => setLandingConfig({ ...landingConfig, bgImage: '' })}
+                    className="ml-2 px-3 py-2 rounded-xl bg-rose-500/20 text-rose-300 font-bold"
+                  >
+                    ลบรูปพื้นหลัง
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: CLOUDINARY QR */}
+        {activeTab === 'cloud' && (
+          <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-6 max-w-xl space-y-4 text-xs">
+            <h3 className="text-base font-bold text-amber-300 flex items-center gap-2">
+              <Cloud className="w-5 h-5" /> ตั้งค่า Cloudinary (สำหรับสร้าง QR Code โหลดรูปและคลิป Timelapse)
+            </h3>
+            <p className="text-zinc-400 leading-relaxed">
+              ใส่ค่าจากบัญชี Cloudinary (ตั้ง Upload Preset แบบ Unsigned) เพื่อให้หน้าแชร์อัปโหลดรูปภาพ + วิดีโอ Timelapse แล้วรวมเป็น QR Code เดียวให้ลูกค้าสแกนโหลดได้ทันที
+            </p>
+            <div>
+              <label className="text-zinc-300 font-semibold block mb-1">Cloud Name</label>
+              <input
+                type="text"
+                value={cloudConfig?.cloudName || ''}
+                onChange={(e) => setCloudConfig({ ...cloudConfig, cloudName: e.target.value })}
+                placeholder="e.g. dxyz123"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-zinc-300 font-semibold block mb-1">Upload Preset (Unsigned)</label>
+              <input
+                type="text"
+                value={cloudConfig?.uploadPreset || ''}
+                onChange={(e) => setCloudConfig({ ...cloudConfig, uploadPreset: e.target.value })}
+                placeholder="e.g. photobooth_unsigned"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white font-mono"
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

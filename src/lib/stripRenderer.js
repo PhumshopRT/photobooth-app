@@ -1,0 +1,446 @@
+import { BUILTIN_STICKERS } from '../stickerData.js';
+
+export function getTemplateShotCount(template) {
+  return Array.isArray(template?.slots) && template.slots.length > 0
+    ? template.slots.length
+    : Number(template?.shots) || 3;
+}
+
+export function getTemplateCaptureCount(template) {
+  const shots = getTemplateShotCount(template);
+  const configured = Number(template?.captureCount);
+  return Number.isFinite(configured) && configured >= shots ? configured : Math.min(8, shots + 2);
+}
+
+/**
+ * Returns normalized % slots while honoring padding and spacing adjustments cleanly.
+ */
+export function getTemplateSlots(template, photoConfig = {}) {
+  const slots = Array.isArray(template?.slots) && template.slots.length > 0
+    ? template.slots
+    : Array.from({ length: getTemplateShotCount(template) }, (_, i) => ({
+        id: i,
+        x: 12,
+        y: 8 + i * (82 / getTemplateShotCount(template)),
+        w: 76,
+        h: 82 / getTemplateShotCount(template) - 4,
+      }));
+
+  const padPct = Number(photoConfig?.padding ?? 5);
+  const gapPct = Number(photoConfig?.spacing ?? 5);
+  if (padPct === 5 && gapPct === 5) return slots;
+
+  const padDelta = padPct - 5;
+  const gapDelta = gapPct - 5;
+  const minX = Math.min(...slots.map((s) => s.x));
+  const minY = Math.min(...slots.map((s) => s.y));
+  const maxX = Math.max(...slots.map((s) => s.x + s.w));
+  const maxY = Math.max(...slots.map((s) => s.y + s.h));
+
+  const origW = Math.max(1, maxX - minX);
+  const origH = Math.max(1, maxY - minY);
+  const targetMinX = Math.max(3, Math.min(20, minX + padDelta * 0.8));
+  const targetMaxX = Math.min(97, Math.max(targetMinX + 20, maxX - padDelta * 0.8));
+  const targetMinY = Math.max(3, Math.min(18, minY + padDelta * 0.5));
+  const targetMaxY = Math.min(93, Math.max(targetMinY + 20, maxY - padDelta * 0.5));
+
+  const scaleX = (targetMaxX - targetMinX) / origW;
+  const scaleY = (targetMaxY - targetMinY) / origH;
+  const insetGap = Math.max(-1.8, Math.min(4, gapDelta * 0.25));
+
+  return slots.map((s) => ({
+    ...s,
+    x: targetMinX + (s.x - minX) * scaleX + insetGap,
+    y: targetMinY + (s.y - minY) * scaleY + insetGap,
+    w: Math.max(8, s.w * scaleX - insetGap * 2),
+    h: Math.max(8, s.h * scaleY - insetGap * 2),
+  }));
+}
+
+export function getCaptureAspect(template, shotIndex = 0, photoConfig = {}) {
+  const vW = template?.vW || 800;
+  const vH = template?.vH || 2400;
+  const slots = getTemplateSlots(template, photoConfig);
+  const slot = slots[Math.min(shotIndex, slots.length - 1)];
+  return (slot.w * vW) / (slot.h * vH);
+}
+
+/**
+ * Computes safe footer Y coordinate (%) below all photo slots so text never overlaps photos.
+ */
+export function getFooterCenterY(template, photoConfig = {}) {
+  const slots = getTemplateSlots(template, photoConfig);
+  const maxBottom = Math.max(...slots.map((s) => s.y + s.h));
+  const remaining = Math.max(4, 100 - maxBottom);
+  return Math.min(97.2, maxBottom + remaining * 0.52);
+}
+
+/**
+ * Checks whether a sticker point (x%, y%) sits safely outside all photo slots.
+ */
+export function isSafeMarginPoint(x, y, slots, paddingPct = 1.5) {
+  return !slots.some(
+    (s) =>
+      x > s.x - paddingPct &&
+      x < s.x + s.w + paddingPct &&
+      y > s.y - paddingPct &&
+      y < s.y + s.h + paddingPct
+  );
+}
+
+/**
+ * Converts template decorations into canvas sticker objects, verifying every coordinate
+ * or clamping it into outer safe margins so stickers never block faces.
+ */
+export function buildInitialStickersFromTemplate(template, photoConfig = {}) {
+  const slots = getTemplateSlots(template, photoConfig);
+  const list = Array.isArray(template?.decorations) ? template.decorations : [];
+  return list.flatMap((dec, idx) => {
+    const asset = BUILTIN_STICKERS.find((item) => item.id === dec.stickerId);
+    if (!asset) return [];
+    let x = Number(dec.x ?? 50);
+    let y = Number(dec.y ?? 5);
+    if (!isSafeMarginPoint(x, y, slots, 0.5)) {
+      const minX = Math.min(...slots.map((s) => s.x));
+      const maxX = Math.max(...slots.map((s) => s.x + s.w));
+      if (minX >= 8 && idx % 2 === 0) x = minX * 0.48;
+      else if (100 - maxX >= 8) x = maxX + (100 - maxX) * 0.52;
+      else y = Math.min(4.2, y);
+    }
+    return [
+      {
+        id: `tpl-${Date.now()}-${idx}`,
+        content: asset.dataUri,
+        x,
+        y,
+        scale: Math.max(0.28, Math.min(0.85, Number(dec.scale) || 0.35)),
+        rotation: Number(dec.rotation) || 0,
+        flipH: false,
+      },
+    ];
+  });
+}
+
+export function drawImageCover(ctx, img, x, y, width, height) {
+  const imageAspect = img.width / img.height;
+  const slotAspect = width / height;
+  let sx;
+  let sy;
+  let sw;
+  let sh;
+
+  if (imageAspect > slotAspect) {
+    sh = img.height;
+    sw = img.height * slotAspect;
+    sx = (img.width - sw) / 2;
+    sy = 0;
+  } else {
+    sw = img.width;
+    sh = img.width / slotAspect;
+    sx = 0;
+    sy = (img.height - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, width, height);
+}
+
+export function drawFrameBackground(ctx, width, height, frame) {
+  if (!frame) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    return;
+  }
+
+  if (frame.type === 'color') {
+    ctx.fillStyle = frame.bg || '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    return;
+  }
+
+  if (frame.type === 'image') {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    return;
+  }
+
+  const design = frame.design || (frame.id === 'checkered' ? 'checkered' : 'default');
+  const inset = Math.max(18, width * 0.035);
+
+  if (design === 'checkered' || frame.id === 'checkered') {
+    ctx.fillStyle = frame.baseColor || '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = frame.patternColor || '#cbd5e1';
+    const cell = Math.max(16, width * 0.125);
+    for (let y = 0; y < height; y += cell) {
+      for (let x = 0; x < width; x += cell) {
+        if (Math.floor(x / cell + y / cell) % 2 === 0) {
+          ctx.fillRect(x, y, cell, cell);
+        }
+      }
+    }
+    return;
+  }
+
+  if (design === 'parchment') {
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0, '#fef3c7');
+    grad.addColorStop(1, '#fde68a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = Math.max(2.5, width * 0.005);
+    ctx.setLineDash([width * 0.014, width * 0.009]);
+    ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2);
+    ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
+
+  if (design === 'sky_clouds') {
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0, '#cbe7ff');
+    grad.addColorStop(1, '#a0c4ff');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = '#ffffff';
+    const step = Math.max(52, width * 0.12);
+    for (let y = step / 2; y < height; y += step) {
+      for (let x = step / 2; x < width; x += step) {
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(2.5, width * 0.005), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 0.7;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(2.5, width * 0.005);
+    ctx.setLineDash([width * 0.015, width * 0.01]);
+    ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2);
+    ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
+
+  if (design === 'dark_glam') {
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0, '#18181b');
+    grad.addColorStop(1, '#09090b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 85; i += 1) {
+      const rx = (Math.sin(i * 123.45) * 0.5 + 0.5) * width;
+      const ry = (Math.cos(i * 321.54) * 0.5 + 0.5) * height;
+      const sz = (i % 3 === 0 ? 3.2 : 1.6) * (width / 800);
+      ctx.globalAlpha = i % 2 === 0 ? 0.3 : 0.6;
+      ctx.fillRect(rx, ry, sz, sz);
+    }
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = Math.max(2, width * 0.003);
+    ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2);
+    ctx.restore();
+    return;
+  }
+
+  if (design === 'rodeo_pink') {
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0, '#fdf2f8');
+    grad.addColorStop(1, '#fbcfe8');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.globalAlpha = 0.65;
+    ctx.strokeStyle = '#db2777';
+    ctx.lineWidth = Math.max(2, width * 0.004);
+    ctx.setLineDash([width * 0.012, width * 0.008]);
+    ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2);
+    ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
+
+  if (frame.color1 && frame.color2) {
+    const grad = ctx.createLinearGradient(0, 0, 0, height);
+    grad.addColorStop(0, frame.color1);
+    grad.addColorStop(1, frame.color2);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+    return;
+  }
+
+  ctx.fillStyle = frame.baseColor || frame.bg || '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+}
+
+function loadImage(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+/**
+ * Renders the final photostrip canvas with 1:1 parity against DecorateView DOM preview.
+ * Applies the selected photo filter ONCE here on raw unfiltered captures.
+ */
+export async function renderFinalStrip({
+  template,
+  frame,
+  photos,
+  filter,
+  stickers = [],
+  brandText = 'STUDIO BOOTH',
+  fontFamily = 'Kanit',
+  photoConfig = {},
+  scale = 2,
+}) {
+  if (document?.fonts?.ready) {
+    await document.fonts.ready;
+  }
+
+  const vW = template?.vW || 800;
+  const vH = template?.vH || 2400;
+  const maxDim = Math.max(vW, vH);
+  const safeScale = Math.max(1, Math.min(scale, Math.floor(3840 / maxDim) || 1));
+  const cW = Math.round(vW * safeScale);
+  const cH = Math.round(vH * safeScale);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = cW;
+  canvas.height = cH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('ไม่สามารถสร้าง Canvas สำหรับบันทึกภาพได้');
+
+  // 1. Frame background
+  drawFrameBackground(ctx, cW, cH, frame);
+
+  // 2. Photos in exact percentage slots (single filter pass!)
+  const slots = getTemplateSlots(template, photoConfig);
+  const loadedPhotos = await Promise.all(
+    slots.map((_, i) => (photos[i] ? loadImage(photos[i]) : Promise.resolve(null)))
+  );
+
+  loadedPhotos.forEach((img, i) => {
+    const slot = slots[i];
+    const x = (slot.x / 100) * cW;
+    const y = (slot.y / 100) * cH;
+    const width = (slot.w / 100) * cW;
+    const height = (slot.h / 100) * cH;
+    const radius = Math.min(width, height) * ((photoConfig?.borderRadius ?? 0) / 100);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, height, radius);
+    ctx.clip();
+
+    ctx.fillStyle = '#e4e4e7';
+    ctx.fillRect(x, y, width, height);
+    if (img) {
+      ctx.filter = filter?.css || 'none';
+      drawImageCover(ctx, img, x, y, width, height);
+      ctx.filter = 'none';
+    }
+    ctx.restore();
+
+    const bw = (photoConfig?.borderWidth || 0) * (cW / 800);
+    if (bw > 0) {
+      ctx.save();
+      ctx.strokeStyle = photoConfig.borderColor || '#ffffff';
+      ctx.lineWidth = bw;
+      ctx.beginPath();
+      ctx.roundRect(x + bw / 2, y + bw / 2, Math.max(1, width - bw), Math.max(1, height - bw), radius);
+      ctx.stroke();
+      ctx.restore();
+    }
+  });
+
+  // 3. Optional PNG Frame Overlay
+  if (frame?.type === 'image' && frame.src) {
+    const overlay = await loadImage(frame.src);
+    if (overlay) {
+      drawImageCover(ctx, overlay, 0, 0, cW, cH);
+    }
+  }
+
+  // 4. Date Stamp (safe top margin above slot 0)
+  const textColor = frame?.text || '#111827';
+  if (photoConfig?.showDate !== false) {
+    const today = new Date().toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    ctx.save();
+    ctx.fillStyle = textColor;
+    ctx.globalAlpha = 0.78;
+    ctx.font = `600 ${Math.round(cW * 0.022)}px '${fontFamily}', sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(today, cW * 0.045, cH * 0.02);
+    ctx.restore();
+  }
+
+  // 5. Footer Brand Caption (strictly centered in safe bottom margin)
+  if (brandText) {
+    const footerY = (getFooterCenterY(template, photoConfig) / 100) * cH;
+    ctx.save();
+    ctx.fillStyle = textColor;
+    ctx.font = `700 ${Math.round(cW * 0.032)}px '${fontFamily}', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(brandText, cW / 2, footerY, cW * 0.88);
+    ctx.restore();
+  }
+
+  // 6. Stickers (1:1 WYSIWYG parity with 12cqw * scale in DOM preview)
+  for (const s of stickers) {
+    ctx.save();
+    const absX = (s.x / 100) * cW;
+    const absY = (s.y / 100) * cH;
+    ctx.translate(absX, absY);
+    ctx.rotate(((s.rotation || 0) * Math.PI) / 180);
+    if (s.flipH) ctx.scale(-1, 1);
+
+    const size = cW * 0.12 * (s.scale || 1);
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.16)';
+    ctx.shadowBlur = size * 0.05;
+    ctx.shadowOffsetY = size * 0.02;
+
+    if (typeof s.content === 'string' && s.content.startsWith('data:image')) {
+      const img = await loadImage(s.content);
+      if (img) {
+        ctx.drawImage(img, -size / 2, -size / 2, size, size);
+      }
+    } else if (s.content) {
+      const textSize = s.isText ? size * 0.42 : size;
+      ctx.font = `${s.isText ? '700 ' : ''}${textSize}px '${s.fontFamily || fontFamily}', sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (s.isText && s.bgPill) {
+        const m = ctx.measureText(s.content);
+        const pw = m.width + textSize * 0.9;
+        const ph = textSize * 1.45;
+        ctx.fillStyle = s.bgPill;
+        ctx.beginPath();
+        ctx.roundRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = s.color || textColor;
+      ctx.fillText(s.content, 0, 0);
+    }
+    ctx.restore();
+  }
+
+  return canvas.toDataURL('image/jpeg', 0.95);
+}
