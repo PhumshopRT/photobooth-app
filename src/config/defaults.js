@@ -59,9 +59,9 @@ export const TEMPLATE_STYLE_PRESETS = [
 export const DEFAULT_TEMPLATES = [
   {
     id: 'vintage_strip',
-    name: 'คราฟท์หนังตะวันตก (3 รูป)',
+    name: 'คลาสสิกสีขาว (3 รูป)',
     badge: '3 ช่อง · ถ่าย 5 ใบ',
-    description: 'สตริป 3 รูปสไตล์คาวบอยวินเทจ ถ่ายเผื่อเลือก 5 ใบแล้วคัดช็อตที่ดีที่สุด',
+    description: 'สตริป 3 รูปพื้นขาวเรียบไม่มีธีม ถ่ายเผื่อเลือก 5 ใบ แล้วเลือกสีกรอบ/สติกเกอร์เองในหน้าตกแต่ง',
     shots: 3,
     captureCount: 5,
     vW: 800,
@@ -71,9 +71,9 @@ export const DEFAULT_TEMPLATES = [
       { id: 1, x: 13, y: 37, w: 74, h: 22 },
       { id: 2, x: 13, y: 64, w: 74, h: 22 },
     ],
-    frameId: 'vintage_parchment',
-    brandText: '★ WILD WEST MEMORIES · 1889 ★',
-    decorations: JEV_TEMPLATES[0]?.decorations || [],
+    frameId: 'white',
+    brandText: 'STUDIO BOOTH',
+    decorations: [],
     enabled: true,
   },
   {
