@@ -189,7 +189,7 @@ export default function HomeView({
                   top: `${slot.y}%`,
                   width: `${slot.w}%`,
                   height: `${slot.h}%`,
-                  borderRadius: `${photoConfig?.borderRadius ?? 4}%`,
+                  borderRadius: `${activeTpl?.slotRadius ?? photoConfig?.borderRadius ?? 4}%`,
                 }}
               >
                 {i + 1}

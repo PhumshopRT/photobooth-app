@@ -192,7 +192,7 @@ export default function SelectPhotosView({
                     top: `${slot.y}%`,
                     width: `${slot.w}%`,
                     height: `${slot.h}%`,
-                    borderRadius: `${photoConfig?.borderRadius ?? 4}%`,
+                    borderRadius: `${template?.slotRadius ?? photoConfig?.borderRadius ?? 4}%`,
                     background: 'rgba(24,24,27,0.45)',
                   }}
                 >

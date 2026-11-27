@@ -74,10 +74,14 @@ export default function AdminView({
   const downloadBlankTemplate = (tpl, includeFrameStyle = false) => {
     if (!tpl) return;
     const frame = frames.find((f) => f.id === tpl.frameId) || null;
+    const effectivePhotoConfig = {
+      ...photoConfig,
+      borderRadius: tpl.slotRadius ?? photoConfig?.borderRadius ?? 4,
+    };
     const dataUrl = generateBlankStencilDataUrl({
       template: tpl,
       frame,
-      photoConfig,
+      photoConfig: effectivePhotoConfig,
       scale: 1,
       includeFrameStyle,
     });
@@ -120,6 +124,7 @@ export default function AdminView({
       vW: preset.vW,
       vH: preset.vH,
       shots: preset.shots,
+      slotRadius: preset.slotRadius,
       captureCount: Math.max(preset.shots, preset.defaultCaptureCount),
       slots: preset.slots.map((s) => ({ ...s })),
     });

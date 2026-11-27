@@ -72,7 +72,7 @@ export default function DecorateView({
     () => template?.brandText ?? landingConfig?.brandText ?? 'STUDIO BOOTH'
   );
   const [photoConfig, setPhotoConfig] = useState(() => ({
-    borderRadius: initialPhotoConfig?.borderRadius ?? 4,
+    borderRadius: template?.slotRadius ?? initialPhotoConfig?.borderRadius ?? 4,
     padding: initialPhotoConfig?.padding ?? 5,
     spacing: initialPhotoConfig?.spacing ?? 5,
     borderWidth: initialPhotoConfig?.borderWidth ?? 0,
@@ -123,6 +123,10 @@ export default function DecorateView({
     const matchedFrame = frames.find((f) => f.id === nextTpl.frameId);
     if (matchedFrame) setSelectedFrame(matchedFrame);
     if (typeof nextTpl.brandText === 'string') setBrandText(nextTpl.brandText);
+    setPhotoConfig((prev) => ({
+      ...prev,
+      borderRadius: nextTpl?.slotRadius ?? initialPhotoConfig?.borderRadius ?? 4,
+    }));
     setStickers(buildInitialStickersFromTemplate(nextTpl, photoConfig));
     setSelectedStickerId(null);
     playAudioTone('pop');
