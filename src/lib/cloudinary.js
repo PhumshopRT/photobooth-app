@@ -24,7 +24,22 @@ export async function uploadDataUrlImageToCloudinary(dataUrl, cloudConfig) {
   return data.secure_url;
 }
 
-export async function uploadBoothMedia({ imageDataUrl, videoBlob, cloudConfig }) {
+export function buildTimelapseDeliveryUrl(secureUrl, speed = 2) {
+  if (!secureUrl || typeof secureUrl !== 'string') return '';
+  let url = secureUrl.replace(/\.(webm|ogg)$/i, '.mp4');
+  const pct = Math.max(-50, Math.min(100, Math.round(((Number(speed) || 1) - 1) * 100)));
+  if (pct !== 0 && url.includes('/video/upload/') && !url.includes('/e_accelerate:')) {
+    url = url.replace('/video/upload/', `/video/upload/e_accelerate:${pct}/`);
+  }
+  return url;
+}
+
+export async function uploadBoothMedia({
+  imageDataUrl,
+  videoBlob,
+  cloudConfig,
+  timelapseSpeed = 2,
+}) {
   if (!cloudConfig?.cloudName || !cloudConfig?.uploadPreset) {
     throw new Error('กรุณาตั้งค่า Cloudinary (Cloud Name & Upload Preset) ในหน้าแอดมินเพื่อให้สแกน QR Code ได้');
   }
@@ -50,8 +65,8 @@ export async function uploadBoothMedia({ imageDataUrl, videoBlob, cloudConfig })
 
   let vidUrl = '';
   if (videoBlob && videoBlob.size > 0) {
-    vidUrl = await uploadFile(videoBlob, 'video');
-    vidUrl = vidUrl.replace(/\.(webm|ogg)$/i, '.mp4');
+    const rawVidUrl = await uploadFile(videoBlob, 'video');
+    vidUrl = buildTimelapseDeliveryUrl(rawVidUrl, timelapseSpeed);
   }
 
   const shareUrl = new URL(window.location.href);

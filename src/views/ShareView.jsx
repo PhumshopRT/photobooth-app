@@ -18,15 +18,18 @@ import {
 export default function ShareView({
   image,
   videoBlob,
+  timelapseSpeed = 2,
   cloudConfig,
   landingConfig,
   onDone,
 }) {
+  const safeSpeed = Number(timelapseSpeed) || 2;
   const [isUploading, setIsUploading] = useState(false);
   const [qrCodeUrl, setQrCodeUrl] = useState('');
   const [printableImage, setPrintableImage] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
+  const [remoteVideoUrl, setRemoteVideoUrl] = useState('');
   const [uploadRetryKey, setUploadRetryKey] = useState(0);
 
   useEffect(() => {
@@ -53,13 +56,16 @@ export default function ShareView({
     async function processUpload() {
       setIsUploading(true);
       setErrorMsg('');
+      setRemoteVideoUrl('');
       try {
-        const { downloadPageUrl } = await uploadBoothMedia({
+        const { vidUrl, downloadPageUrl } = await uploadBoothMedia({
           imageDataUrl: image,
           videoBlob,
           cloudConfig,
+          timelapseSpeed: safeSpeed,
         });
         if (!mounted) return;
+        setRemoteVideoUrl(vidUrl || '');
         const qrData = await generateQrDataUrl(downloadPageUrl);
         if (!mounted) return;
         setQrCodeUrl(qrData);
@@ -78,7 +84,7 @@ export default function ShareView({
     return () => {
       mounted = false;
     };
-  }, [image, videoBlob, cloudConfig, uploadRetryKey]);
+  }, [image, videoBlob, cloudConfig, safeSpeed, uploadRetryKey]);
 
   const handleDownloadImage = () => {
     if (!image) return;
@@ -90,7 +96,26 @@ export default function ShareView({
     document.body.removeChild(link);
   };
 
-  const handleDownloadVideo = () => {
+  const handleDownloadVideo = async () => {
+    if (remoteVideoUrl) {
+      try {
+        const res = await fetch(remoteVideoUrl);
+        if (!res.ok) throw new Error('download failed');
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = `photobooth-timelapse-${Date.now()}.mp4`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+        return;
+      } catch {
+        window.open(remoteVideoUrl, '_blank');
+        return;
+      }
+    }
     if (!videoUrl) return;
     const link = document.createElement('a');
     link.href = videoUrl;
@@ -98,6 +123,12 @@ export default function ShareView({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const applyPreviewSpeed = (el) => {
+    if (!el) return;
+    el.defaultPlaybackRate = safeSpeed;
+    el.playbackRate = safeSpeed;
   };
 
   const handlePrint = () => {
@@ -149,7 +180,7 @@ export default function ShareView({
           {videoUrl && (
             <div className="relative w-full max-w-[280px] p-2.5 rounded-2xl glass-panel border border-amber-500/30">
               <div className="text-[11px] font-bold text-amber-300 mb-1.5 flex items-center justify-between">
-                <span>คลิป Timelapse เบื้องหลัง</span>
+                <span>คลิป Timelapse เบื้องหลัง ({safeSpeed}x)</span>
                 <button
                   type="button"
                   onClick={handleDownloadVideo}
@@ -165,9 +196,9 @@ export default function ShareView({
                 muted
                 playsInline
                 className="w-full rounded-xl"
-                ref={(el) => {
-                  if (el) el.playbackRate = 2.0;
-                }}
+                ref={applyPreviewSpeed}
+                onLoadedMetadata={(e) => applyPreviewSpeed(e.currentTarget)}
+                onPlay={(e) => applyPreviewSpeed(e.currentTarget)}
               />
             </div>
           )}

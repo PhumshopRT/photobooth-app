@@ -435,6 +435,7 @@ export default function App() {
         <ShareView
           image={finalImage}
           videoBlob={timelapseBlob}
+          timelapseSpeed={Number(photoConfig?.timelapseSpeed) || 2}
           cloudConfig={cloudConfig}
           landingConfig={landingConfig}
           onDone={resetSession}

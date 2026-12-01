@@ -251,6 +251,7 @@ export const DEFAULT_PHOTO_CONFIG = {
   borderWidth: 0,
   borderColor: '#ffffff',
   showDate: true,
+  timelapseSpeed: 2,
 };
 
 export const DEFAULT_CLOUD_CONFIG = {

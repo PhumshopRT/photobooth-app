@@ -1255,6 +1255,38 @@ export default function AdminView({
               </label>
 
               <div className="pt-2 border-t border-zinc-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-200">ความเร็วคลิป Timelapse (ส่งออกจริง)</span>
+                  <span className="font-mono text-amber-300">
+                    {Number(photoConfig?.timelapseSpeed) || 2}x
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { value: 1, label: '1x (ปกติ)' },
+                    { value: 1.5, label: '1.5x' },
+                    { value: 2, label: '2x (แนะนำ)' },
+                  ].map((opt) => {
+                    const active = (Number(photoConfig?.timelapseSpeed) || 2) === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setPhotoConfig({ ...photoConfig, timelapseSpeed: opt.value })}
+                        className={`py-2 rounded-xl border font-semibold transition ${
+                          active
+                            ? 'border-amber-400 bg-amber-500/15 text-amber-200'
+                            : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:bg-zinc-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-zinc-800 space-y-2">
                 <label className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 font-bold cursor-pointer inline-flex items-center gap-2">
                   <ImagePlus className="w-4 h-4" /> อัปโหลดรูปพื้นหลังหน้าเว็บ
                   <input
