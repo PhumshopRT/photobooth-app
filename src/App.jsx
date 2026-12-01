@@ -71,7 +71,9 @@ export default function App() {
   const frames = useMemo(() => getMergedFrames(customFrames), [customFrames]);
 
   // Active Session State
-  const [selectedTemplateId, setSelectedTemplateId] = useState(() => templates[0]?.id || 'vintage_strip');
+  const [selectedTemplateId, setSelectedTemplateId] = useState(
+    () => landingConfig?.defaultTemplateId || templates[0]?.id || 'vintage_strip'
+  );
   const [timerSeconds, setTimerSeconds] = useState(() => Number(landingConfig?.defaultTimer) || 5);
   const [capturedRawPhotos, setCapturedRawPhotos] = useState([]);
   const [selectedPhotos, setSelectedPhotos] = useState([]);
@@ -85,7 +87,8 @@ export default function App() {
 
   const clientIdRef = useRef(`booth_${Math.random().toString(36).slice(2, 10)}`);
   const lastPushedAtRef = useRef(0);
-  const lastAppliedRemoteAtRef = useRef(-1);
+  const lastAppliedSigRef = useRef('');
+  const userInteractedHomeRef = useRef(false);
   const pushTimerRef = useRef(null);
   const latestSyncRef = useRef(null);
   latestSyncRef.current = {
@@ -101,14 +104,15 @@ export default function App() {
     (remote) => {
       if (!remote || typeof remote !== 'object') return false;
       const remoteTs = Number(remote.updatedAt) || 0;
+      const sig = `${remote.clientId || ''}:${remoteTs}`;
       if (remote.clientId && remote.clientId === clientIdRef.current && remoteTs <= lastPushedAtRef.current) {
         return false;
       }
-      if (lastAppliedRemoteAtRef.current >= 0 && remoteTs > 0 && remoteTs <= lastAppliedRemoteAtRef.current) {
+      if (sig && sig !== ':0' && sig === lastAppliedSigRef.current) {
         return false;
       }
 
-      lastAppliedRemoteAtRef.current = remoteTs || Date.now();
+      lastAppliedSigRef.current = sig;
       const nextFrames =
         Array.isArray(remote.customFrames) && remote.customFrames.length > 0
           ? remote.customFrames
@@ -146,8 +150,17 @@ export default function App() {
       setLandingConfig(nextLanding);
       setPhotoConfig(nextPhoto);
 
-      if (viewRef.current === 'home' && nextLanding?.defaultTimer) {
-        setTimerSeconds(Number(nextLanding.defaultTimer) || 5);
+      if (viewRef.current === 'home' && !userInteractedHomeRef.current) {
+        if (nextLanding?.defaultTimer) {
+          setTimerSeconds(Number(nextLanding.defaultTimer) || 5);
+        }
+        if (nextLanding?.defaultTemplateId) {
+          const mergedTpls = getMergedTemplates(nextLayouts);
+          const match = mergedTpls.find(
+            (t) => t.id === nextLanding.defaultTemplateId && t.enabled !== false
+          );
+          if (match) setSelectedTemplateId(match.id);
+        }
       }
 
       setLastSyncedAt(remoteTs || Date.now());
@@ -209,7 +222,7 @@ export default function App() {
         });
         const remoteTs = result.remote?.updatedAt || Date.now();
         lastPushedAtRef.current = Math.max(lastPushedAtRef.current, remoteTs);
-        lastAppliedRemoteAtRef.current = Math.max(lastAppliedRemoteAtRef.current, remoteTs);
+        lastAppliedSigRef.current = `${clientIdRef.current}:${remoteTs}`;
 
         if (result.migratedState) {
           const m = result.migratedState;
@@ -319,6 +332,16 @@ export default function App() {
     };
   }, []);
 
+  // Refresh latest shared settings whenever returning to home & gently poll while idle on kiosk
+  useEffect(() => {
+    if (view !== 'home') return undefined;
+    pullFromCloudRef.current({ silent: true });
+    const id = setInterval(() => {
+      pullFromCloudRef.current({ silent: true });
+    }, 20000);
+    return () => clearInterval(id);
+  }, [view]);
+
   const activeTemplate = useMemo(
     () =>
       templates.find((t) => t.id === selectedTemplateId && t.enabled !== false) ||
@@ -346,11 +369,26 @@ export default function App() {
     }
   }, [landingConfig?.fontFamily]);
 
+  const syncHomeSelectionsToDefaults = useCallback(
+    (cfg = landingConfig, tplList = templates) => {
+      userInteractedHomeRef.current = false;
+      setTimerSeconds(Number(cfg?.defaultTimer) || 5);
+      const defId = cfg?.defaultTemplateId;
+      const valid =
+        tplList.find((t) => t.id === defId && t.enabled !== false) ||
+        tplList.find((t) => t.enabled !== false) ||
+        tplList[0];
+      if (valid) setSelectedTemplateId(valid.id);
+    },
+    [landingConfig, templates]
+  );
+
   const resetSession = () => {
     setCapturedRawPhotos([]);
     setSelectedPhotos([]);
     setTimelapseBlob(null);
     setFinalImage('');
+    syncHomeSelectionsToDefaults();
     setView('home');
   };
 
@@ -365,9 +403,15 @@ export default function App() {
           templates={templates}
           frames={frames}
           selectedTemplate={activeTemplate}
-          onSelectTemplate={(tpl) => setSelectedTemplateId(tpl.id)}
+          onSelectTemplate={(tpl) => {
+            userInteractedHomeRef.current = true;
+            setSelectedTemplateId(tpl.id);
+          }}
           timerSeconds={timerSeconds}
-          onChangeTimer={setTimerSeconds}
+          onChangeTimer={(sec) => {
+            userInteractedHomeRef.current = true;
+            setTimerSeconds(sec);
+          }}
           landingConfig={landingConfig}
           photoConfig={photoConfig}
           onStart={(tpl) => {
@@ -467,7 +511,10 @@ export default function App() {
             onPullNow: () => pullFromCloud({ silent: false }),
             onPushNow: () => pushNowToCloud(),
           }}
-          onBack={() => setView('home')}
+          onBack={() => {
+            syncHomeSelectionsToDefaults();
+            setView('home');
+          }}
         />
       )}
     </div>

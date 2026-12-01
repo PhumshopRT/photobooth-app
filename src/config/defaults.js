@@ -240,6 +240,7 @@ export const DEFAULT_LANDING_CONFIG = {
   ...LANDING_THEME_PRESETS.noir,
   fontFamily: 'Kanit',
   defaultTimer: 5,
+  defaultTemplateId: 'vintage_strip',
   showStars: true,
   bgImage: '',
 };

@@ -414,7 +414,15 @@ export default function AdminView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              disabled={syncState?.status === 'saving' || isUploadingAsset}
+              onClick={() => syncState?.onPushNow?.()}
+              className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-50 border border-emerald-500/40 text-emerald-200 font-bold flex items-center gap-1.5"
+            >
+              <UploadCloud className="w-3.5 h-3.5" /> ซิงก์ขึ้น Cloud ทันที
+            </button>
             <label className="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-white/10 cursor-pointer flex items-center gap-1.5 font-semibold">
               <Download className="w-3.5 h-3.5 rotate-180" /> นำเข้า JSON
               <input type="file" accept=".json" className="hidden" onChange={importJson} />
@@ -1184,6 +1192,17 @@ export default function AdminView({
               </div>
 
               <div>
+                <label className="text-zinc-400 block mb-1">ข้อความบนปุ่มเริ่มถ่ายรูป</label>
+                <input
+                  type="text"
+                  value={landingConfig?.buttonText || ''}
+                  onChange={(e) => setLandingConfig({ ...landingConfig, buttonText: e.target.value })}
+                  placeholder="เริ่มถ่ายรูปเลย"
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                />
+              </div>
+
+              <div>
                 <label className="text-zinc-400 block mb-1">ฟอนต์ (Font Family)</label>
                 <select
                   value={landingConfig?.fontFamily || 'Kanit'}
@@ -1196,6 +1215,56 @@ export default function AdminView({
                   <option value="Chonburi">Chonburi (คลาสสิก)</option>
                   <option value="Sarabun">Sarabun (ทางการ)</option>
                 </select>
+              </div>
+
+              <div>
+                <label className="text-zinc-400 block mb-1">เทมเพลตเริ่มต้นเมื่อทุกคนเปิดเว็บ</label>
+                <select
+                  value={
+                    templates.some((t) => t.id === landingConfig?.defaultTemplateId && t.enabled !== false)
+                      ? landingConfig.defaultTemplateId
+                      : (templates.find((t) => t.enabled !== false)?.id || templates[0]?.id || '')
+                  }
+                  onChange={(e) =>
+                    setLandingConfig({ ...landingConfig, defaultTemplateId: e.target.value })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white"
+                >
+                  {templates
+                    .filter((t) => t.enabled !== false)
+                    .map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.name} ({tpl.slots?.length || tpl.shots} ช่อง)
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-zinc-400 block mb-1.5">เวลานับถอยหลังเริ่มต้นเมื่อทุกคนเปิดเว็บ</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { val: 3, label: '3 วิ (เร็ว)' },
+                    { val: 5, label: '5 วิ (แนะนำ)' },
+                    { val: 10, label: '10 วิ (โพสสบาย)' },
+                  ].map((opt) => {
+                    const active = (Number(landingConfig?.defaultTimer) || 5) === opt.val;
+                    return (
+                      <button
+                        key={opt.val}
+                        type="button"
+                        onClick={() => setLandingConfig({ ...landingConfig, defaultTimer: opt.val })}
+                        className={`py-2 rounded-xl border font-semibold transition ${
+                          active
+                            ? 'border-amber-400 bg-amber-500/15 text-amber-200'
+                            : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:bg-zinc-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -1287,30 +1356,44 @@ export default function AdminView({
               </div>
 
               <div className="pt-2 border-t border-zinc-800 space-y-2">
-                <label className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 font-bold cursor-pointer inline-flex items-center gap-2">
-                  <ImagePlus className="w-4 h-4" /> อัปโหลดรูปพื้นหลังหน้าเว็บ
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      handleOptimizedUpload(
-                        e.target.files?.[0],
-                        { maxW: 1920, maxH: 1920, preserveAlpha: false, quality: 0.85 },
-                        (url) => setLandingConfig({ ...landingConfig, bgImage: url })
-                      );
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-amber-300 font-bold cursor-pointer inline-flex items-center gap-2">
+                    <ImagePlus className="w-4 h-4" /> อัปโหลดรูปพื้นหลังหน้าเว็บ
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        handleOptimizedUpload(
+                          e.target.files?.[0],
+                          { maxW: 1920, maxH: 1920, preserveAlpha: false, quality: 0.85 },
+                          (url) => setLandingConfig({ ...landingConfig, bgImage: url })
+                        );
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {landingConfig?.bgImage && (
+                    <button
+                      type="button"
+                      onClick={() => setLandingConfig({ ...landingConfig, bgImage: '' })}
+                      className="px-3 py-2 rounded-xl bg-rose-500/20 text-rose-300 font-bold"
+                    >
+                      ลบรูปพื้นหลัง
+                    </button>
+                  )}
+                </div>
                 {landingConfig?.bgImage && (
-                  <button
-                    type="button"
-                    onClick={() => setLandingConfig({ ...landingConfig, bgImage: '' })}
-                    className="ml-2 px-3 py-2 rounded-xl bg-rose-500/20 text-rose-300 font-bold"
-                  >
-                    ลบรูปพื้นหลัง
-                  </button>
+                  <div className="flex items-center gap-2.5 p-2 rounded-xl bg-zinc-950 border border-zinc-800">
+                    <img
+                      src={landingConfig.bgImage}
+                      alt="พื้นหลังหน้าเว็บ"
+                      className="w-12 h-12 rounded-lg object-cover border border-white/10 shrink-0"
+                    />
+                    <span className="text-[11px] text-emerald-300 font-semibold">
+                      บันทึกรูปพื้นหลังหน้าเว็บแล้ว (ซิงก์ทุกเครื่องอัตโนมัติ)
+                    </span>
+                  </div>
                 )}
               </div>
             </div>
