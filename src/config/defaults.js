@@ -254,6 +254,10 @@ export const DEFAULT_PHOTO_CONFIG = {
 };
 
 export const DEFAULT_CLOUD_CONFIG = {
-  cloudName: '',
-  uploadPreset: '',
+  cloudName: 'rrhsmhqn',
+  uploadPreset: 'RT_Photobooth',
+};
+
+export const DEFAULT_SYNC_CONFIG = {
+  firebaseDbUrl: 'https://my-photobooth-d60b9-default-rtdb.asia-southeast1.firebasedatabase.app',
 };

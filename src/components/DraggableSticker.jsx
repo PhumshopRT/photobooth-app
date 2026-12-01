@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Maximize2, RefreshCcw, X } from 'lucide-react';
+import { isImageSource } from '../lib/stripRenderer.js';
 
 export default function DraggableSticker({
   sticker,
@@ -133,9 +134,10 @@ export default function DraggableSticker({
           transform: `scaleX(${sticker.flipH ? -1 : 1})`,
         }}
       >
-        {typeof sticker.content === 'string' && sticker.content.startsWith('data:image') ? (
+        {isImageSource(sticker.content) ? (
           <img
             src={sticker.content}
+            crossOrigin={/^https?:\/\//i.test(sticker.content) ? 'anonymous' : undefined}
             alt="sticker"
             draggable={false}
             className="object-contain drop-shadow-md select-none"

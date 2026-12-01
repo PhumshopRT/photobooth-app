@@ -18,6 +18,7 @@ export default function FramePatternLayer({ frame, width = 800, height = 2400 })
     return (
       <img
         src={frame.src}
+        crossOrigin={/^https?:\/\//i.test(frame.src) ? 'anonymous' : undefined}
         alt=""
         aria-hidden="true"
         className="absolute inset-0 z-0 w-full h-full object-cover pointer-events-none"

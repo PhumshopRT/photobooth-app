@@ -25,6 +25,7 @@ import {
   buildInitialStickersFromTemplate,
   getFooterCenterY,
   getTemplateSlots,
+  isImageSource,
   probeFrameIsOverlay,
   renderFinalStrip,
 } from '../lib/stripRenderer.js';
@@ -396,6 +397,7 @@ export default function DecorateView({
           {selectedFrame?.type === 'image' && overlayOnTop && selectedFrame.src && (
             <img
               src={selectedFrame.src}
+              crossOrigin={/^https?:\/\//i.test(selectedFrame.src) ? 'anonymous' : undefined}
               alt=""
               className="absolute inset-0 w-full h-full object-cover pointer-events-none z-10"
             />
@@ -627,7 +629,7 @@ export default function DecorateView({
                     onClick={() => addSticker(st)}
                     className="aspect-square rounded-xl bg-zinc-900 hover:bg-amber-500/15 border border-zinc-800 hover:border-amber-400/60 flex items-center justify-center text-2xl transition"
                   >
-                    {typeof st === 'string' && st.startsWith('data:image') ? (
+                    {isImageSource(st) ? (
                       <img src={st} alt="" className="w-full h-full object-contain p-1.5" />
                     ) : (
                       <span>{st}</span>

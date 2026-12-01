@@ -1,5 +1,29 @@
 import QRCode from 'qrcode';
 
+export async function uploadDataUrlImageToCloudinary(dataUrl, cloudConfig) {
+  if (!cloudConfig?.cloudName || !cloudConfig?.uploadPreset) {
+    throw new Error('ยังไม่ได้ตั้งค่า Cloudinary');
+  }
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image')) {
+    return dataUrl;
+  }
+  const imgRes = await fetch(dataUrl);
+  const blob = await imgRes.blob();
+  const formData = new FormData();
+  formData.append('file', blob);
+  formData.append('upload_preset', cloudConfig.uploadPreset);
+
+  const res = await fetch(
+    `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudConfig.cloudName.trim())}/image/upload`,
+    { method: 'POST', body: formData }
+  );
+  const data = await res.json();
+  if (!res.ok || data.error || !data.secure_url) {
+    throw new Error(data.error?.message || 'อัปโหลดรูปขึ้น Cloudinary ไม่สำเร็จ');
+  }
+  return data.secure_url;
+}
+
 export async function uploadBoothMedia({ imageDataUrl, videoBlob, cloudConfig }) {
   if (!cloudConfig?.cloudName || !cloudConfig?.uploadPreset) {
     throw new Error('กรุณาตั้งค่า Cloudinary (Cloud Name & Upload Preset) ในหน้าแอดมินเพื่อให้สแกน QR Code ได้');

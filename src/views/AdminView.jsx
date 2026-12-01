@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
 import {
+  AlertCircle,
+  CheckCircle2,
   Cloud,
   Download,
   Grid3X3,
   ImagePlus,
   LayoutTemplate,
+  Loader2,
+  Lock,
   Paintbrush,
   Plus,
   RefreshCcw,
   Smile,
   Trash2,
+  UploadCloud,
   X,
 } from 'lucide-react';
 import {
@@ -19,11 +24,13 @@ import {
   LANDING_THEME_PRESETS,
   TEMPLATE_STYLE_PRESETS,
 } from '../config/defaults.js';
+import { uploadDataUrlImageToCloudinary } from '../lib/cloudinary.js';
 import { getPresetOverrideId, optimizeImageFile } from '../lib/storage.js';
 import {
   downloadDataUrl,
   extractSlotMetrics,
   generateBlankStencilDataUrl,
+  isImageSource,
   rebuildVerticalSlots,
 } from '../lib/stripRenderer.js';
 import FramePatternLayer from '../components/FramePatternLayer.jsx';
@@ -44,7 +51,7 @@ export default function AdminView({
   photoConfig,
   setPhotoConfig,
   cloudConfig,
-  setCloudConfig,
+  syncState,
   onBack,
 }) {
   const [activeTab, setActiveTab] = useState('templates'); // 'templates' | 'frames' | 'stickers' | 'studio' | 'cloud'
@@ -60,6 +67,7 @@ export default function AdminView({
   // Sticker & upload error state
   const [newStickerText, setNewStickerText] = useState('');
   const [uploadError, setUploadError] = useState('');
+  const [isUploadingAsset, setIsUploadingAsset] = useState(false);
   const enabledSet = new Set(
     Array.isArray(enabledBuiltinStickerIds)
       ? enabledBuiltinStickerIds
@@ -69,11 +77,22 @@ export default function AdminView({
   const handleOptimizedUpload = async (file, options, cb) => {
     if (!file) return;
     setUploadError('');
+    setIsUploadingAsset(true);
     try {
       const optimized = await optimizeImageFile(file, options);
-      cb(optimized);
+      let finalUrl = optimized;
+      try {
+        finalUrl = await uploadDataUrlImageToCloudinary(optimized, cloudConfig);
+      } catch (cloudErr) {
+        setUploadError(
+          `อัปโหลดขึ้น Cloud ไม่สำเร็จ (บันทึกเฉพาะเครื่องนี้ชั่วคราว): ${cloudErr?.message || 'เครือข่ายขัดข้อง'}`
+        );
+      }
+      cb(finalUrl);
     } catch (err) {
       setUploadError(err?.message || 'อัปโหลดรูปภาพไม่สำเร็จ');
+    } finally {
+      setIsUploadingAsset(false);
     }
   };
 
@@ -301,7 +320,6 @@ export default function AdminView({
         }
         if (d.landingConfig) setLandingConfig(d.landingConfig);
         if (d.photoConfig) setPhotoConfig(d.photoConfig);
-        if (d.cloudConfig) setCloudConfig(d.cloudConfig);
         if (d.customLayouts) setCustomLayouts(d.customLayouts);
         alert('นำเข้าการตั้งค่าเรียบร้อยแล้ว');
       } catch {
@@ -310,6 +328,69 @@ export default function AdminView({
     };
     reader.readAsText(file);
     e.target.value = '';
+  };
+
+  const renderSyncBadge = () => {
+    if (isUploadingAsset) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-semibold">
+          <Loader2 className="w-3 h-3 animate-spin" /> กำลังอัปโหลดรูปขึ้น Cloudinary...
+        </span>
+      );
+    }
+    if (uploadError || landingSaveError) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 font-semibold">
+          <AlertCircle className="w-3 h-3" /> {uploadError || landingSaveError}
+        </span>
+      );
+    }
+    const status = syncState?.status;
+    if (status === 'saving') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-semibold">
+          <Loader2 className="w-3 h-3 animate-spin" /> กำลังซิงก์ไปยังทุกเครื่อง...
+        </span>
+      );
+    }
+    if (status === 'synced') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold">
+          <CheckCircle2 className="w-3 h-3" /> ซิงก์ข้ามทุกเครื่องแล้ว
+          {syncState?.lastSyncedAt
+            ? ` (${new Date(syncState.lastSyncedAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' })})`
+            : ''}
+        </span>
+      );
+    }
+    if (status === 'error') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 font-semibold">
+          <AlertCircle className="w-3 h-3" /> {syncState?.error || 'ซิงก์ Cloud ขัดข้อง'}
+        </span>
+      );
+    }
+    if (status === 'empty') {
+      return (
+        <span className="inline-flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 font-semibold">
+            ยังไม่มีข้อมูลบน Cloud
+          </span>
+          <button
+            type="button"
+            onClick={() => syncState?.onPushNow?.()}
+            className="px-2.5 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold"
+          >
+            ส่งค่าขึ้น Cloud ทันที
+          </button>
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-zinc-800 border border-white/10 text-zinc-300 font-semibold">
+        <Loader2 className="w-3 h-3 animate-spin" /> กำลังเชื่อมต่อ Cloud Sync...
+      </span>
+    );
   };
 
   return (
@@ -327,11 +408,9 @@ export default function AdminView({
             </button>
             <div>
               <h2 className="text-xl sm:text-2xl font-bold text-white">ระบบจัดการหลังบ้าน (Admin)</h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                {uploadError || landingSaveError
-                  ? `⚠️ ${uploadError || landingSaveError}`
-                  : 'บันทึกอัตโนมัติในเบราว์เซอร์เครื่องนี้'}
-              </p>
+              <div className="text-xs text-zinc-400 mt-1 flex flex-wrap items-center gap-2">
+                {renderSyncBadge()}
+              </div>
             </div>
           </div>
 
@@ -357,7 +436,7 @@ export default function AdminView({
             { id: 'frames', label: 'กรอบรูป & ธีมสี', icon: LayoutTemplate },
             { id: 'stickers', label: 'สติกเกอร์', icon: Smile },
             { id: 'studio', label: 'หน้าแรก & ค่าเริ่มต้น', icon: Paintbrush },
-            { id: 'cloud', label: 'Cloudinary (QR)', icon: Cloud },
+            { id: 'cloud', label: 'Cloud Sync & Cloudinary (ถูกล็อก)', icon: Cloud },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1033,7 +1112,7 @@ export default function AdminView({
                     key={idx}
                     className="relative aspect-square rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-center text-2xl group"
                   >
-                    {typeof st === 'string' && st.startsWith('data:image') ? (
+                    {isImageSource(st) ? (
                       <img src={st} alt="" className="w-full h-full object-contain p-1.5" />
                     ) : (
                       <span>{st}</span>
@@ -1206,34 +1285,90 @@ export default function AdminView({
           </div>
         )}
 
-        {/* TAB 5: CLOUDINARY QR */}
+        {/* TAB 5: CLOUDINARY QR & CLOUD SYNC */}
         {activeTab === 'cloud' && (
-          <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-6 max-w-xl space-y-4 text-xs">
-            <h3 className="text-base font-bold text-amber-300 flex items-center gap-2">
-              <Cloud className="w-5 h-5" /> ตั้งค่า Cloudinary (สำหรับสร้าง QR Code โหลดรูปและคลิป Timelapse)
-            </h3>
-            <p className="text-zinc-400 leading-relaxed">
-              ใส่ค่าจากบัญชี Cloudinary (ตั้ง Upload Preset แบบ Unsigned) เพื่อให้หน้าแชร์อัปโหลดรูปภาพ + วิดีโอ Timelapse แล้วรวมเป็น QR Code เดียวให้ลูกค้าสแกนโหลดได้ทันที
-            </p>
-            <div>
-              <label className="text-zinc-300 font-semibold block mb-1">Cloud Name</label>
-              <input
-                type="text"
-                value={cloudConfig?.cloudName || ''}
-                onChange={(e) => setCloudConfig({ ...cloudConfig, cloudName: e.target.value })}
-                placeholder="e.g. dxyz123"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white font-mono"
-              />
+          <div className="grid md:grid-cols-2 gap-5 text-xs">
+            <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-amber-300 flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-emerald-400" /> บัญชี Cloudinary (QR Code &amp; คลังรูป)
+                </h3>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold text-[11px]">
+                  ล็อกถาวร
+                </span>
+              </div>
+              <p className="text-zinc-400 leading-relaxed">
+                ตั้งค่าบัญชี Cloudinary หลักของร้านไว้ถาวรแล้ว เพื่อให้ทุกเครื่องสร้าง QR Code และฝากไฟล์รูปพื้นหลัง/สติกเกอร์บน Cloud เดียวกันโดยไม่คลาดเคลื่อน (ไม่สามารถแก้ไขจากหน้าเว็บ)
+              </p>
+              <div>
+                <label className="text-zinc-300 font-semibold block mb-1">Cloud Name</label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={cloudConfig?.cloudName || ''}
+                    readOnly
+                    disabled
+                    className="w-full px-3.5 py-2.5 pr-9 rounded-xl bg-zinc-950/70 border border-zinc-800 text-zinc-200 font-mono cursor-not-allowed opacity-90"
+                  />
+                  <Lock className="w-4 h-4 text-zinc-500 absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
+              </div>
+              <div>
+                <label className="text-zinc-300 font-semibold block mb-1">Upload Preset (Unsigned)</label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={cloudConfig?.uploadPreset || ''}
+                    readOnly
+                    disabled
+                    className="w-full px-3.5 py-2.5 pr-9 rounded-xl bg-zinc-950/70 border border-zinc-800 text-zinc-200 font-mono cursor-not-allowed opacity-90"
+                  />
+                  <Lock className="w-4 h-4 text-zinc-500 absolute right-3 top-1/2 -translate-y-1/2" />
+                </div>
+              </div>
             </div>
-            <div>
-              <label className="text-zinc-300 font-semibold block mb-1">Upload Preset (Unsigned)</label>
-              <input
-                type="text"
-                value={cloudConfig?.uploadPreset || ''}
-                onChange={(e) => setCloudConfig({ ...cloudConfig, uploadPreset: e.target.value })}
-                placeholder="e.g. photobooth_unsigned"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white font-mono"
-              />
+
+            <div className="rounded-2xl bg-zinc-900/70 border border-white/10 p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-amber-300 flex items-center gap-2">
+                  <Cloud className="w-5 h-5" /> Cloud Sync ข้ามทุกเครื่อง
+                </h3>
+                <span className="px-2.5 py-0.5 rounded-full bg-zinc-800 border border-white/10 text-zinc-200 font-semibold text-[11px]">
+                  Real-time
+                </span>
+              </div>
+              <p className="text-zinc-400 leading-relaxed">
+                เมื่อเพิ่ม/แก้ไขเทมเพลต อัปโหลดรูปพื้นหลัง สติกเกอร์ หรือปรับค่าหน้าเว็บ ระบบจะซิงก์ข้อมูลไปยังทุกเครื่องที่เปิดเว็บนี้อัตโนมัติ (iPad / มือถือ / คอมพิวเตอร์)
+              </p>
+
+              <div className="p-3.5 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-zinc-400">สถานะล่าสุด:</span>
+                  <div>{renderSyncBadge()}</div>
+                </div>
+                <div className="text-[11px] text-zinc-500 break-all font-mono">
+                  DB: {syncState?.dbUrl || '-'}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={syncState?.status === 'saving' || isUploadingAsset}
+                  onClick={() => syncState?.onPushNow?.()}
+                  className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-bold flex items-center justify-center gap-1.5"
+                >
+                  <UploadCloud className="w-4 h-4" /> อัปโหลดค่าเครื่องนี้ขึ้น Cloud
+                </button>
+                <button
+                  type="button"
+                  disabled={syncState?.status === 'syncing'}
+                  onClick={() => syncState?.onPullNow?.()}
+                  className="py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 text-zinc-100 border border-white/10 font-bold flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCcw className="w-4 h-4" /> ดึงข้อมูลล่าสุดจาก Cloud
+                </button>
+              </div>
             </div>
           </div>
         )}

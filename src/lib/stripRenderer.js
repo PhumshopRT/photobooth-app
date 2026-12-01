@@ -182,6 +182,13 @@ export function buildInitialStickersFromTemplate(template, photoConfig = {}) {
   });
 }
 
+export function isImageSource(value) {
+  return (
+    typeof value === 'string' &&
+    (value.startsWith('data:image') || /^https?:\/\//i.test(value) || value.startsWith('blob:'))
+  );
+}
+
 export function getContainDimensions(naturalWidth, naturalHeight, boxSize) {
   const w = Number(naturalWidth) || boxSize;
   const h = Number(naturalHeight) || boxSize;
@@ -535,7 +542,7 @@ export async function renderFinalStrip({
     ctx.shadowBlur = size * 0.05;
     ctx.shadowOffsetY = size * 0.02;
 
-    if (typeof s.content === 'string' && s.content.startsWith('data:image')) {
+    if (isImageSource(s.content)) {
       const img = await loadImage(s.content);
       if (img) {
         const dim = getContainDimensions(img.naturalWidth || img.width, img.naturalHeight || img.height, size);

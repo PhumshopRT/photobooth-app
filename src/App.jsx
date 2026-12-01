@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BUILTIN_STICKERS,
   DEFAULT_CLOUD_CONFIG,
@@ -6,7 +6,13 @@ import {
   DEFAULT_LANDING_CONFIG,
   DEFAULT_PHOTO_CONFIG,
   DEFAULT_STICKERS,
+  DEFAULT_SYNC_CONFIG,
 } from './config/defaults.js';
+import {
+  fetchCloudBoothConfig,
+  pushCloudBoothConfig,
+  subscribeCloudBoothConfig,
+} from './lib/cloudSync.js';
 import {
   STORAGE_KEYS,
   getMergedFrames,
@@ -26,12 +32,13 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('download') === '1' ? 'download' : 'home';
   });
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  // Cloudinary config is permanently locked to the store account defaults
+  const cloudConfig = DEFAULT_CLOUD_CONFIG;
 
   // Persistent Admin & Studio Configs (100% compatible with existing localStorage keys)
-  const [cloudConfig, setCloudConfig, cloudSaveError] = useLocalStorage(
-    STORAGE_KEYS.cloud,
-    DEFAULT_CLOUD_CONFIG
-  );
   const [customFrames, setCustomFrames, framesSaveError] = useLocalStorage(
     STORAGE_KEYS.frames,
     DEFAULT_FRAMES
@@ -57,12 +64,7 @@ export default function App() {
     []
   );
   const adminSaveError =
-    landingSaveError ||
-    framesSaveError ||
-    stickersSaveError ||
-    layoutsSaveError ||
-    photoSaveError ||
-    cloudSaveError;
+    landingSaveError || framesSaveError || stickersSaveError || layoutsSaveError || photoSaveError;
 
   // Merge defaults + admin overrides safely
   const templates = useMemo(() => getMergedTemplates(customLayouts), [customLayouts]);
@@ -75,6 +77,247 @@ export default function App() {
   const [selectedPhotos, setSelectedPhotos] = useState([]);
   const [timelapseBlob, setTimelapseBlob] = useState(null);
   const [finalImage, setFinalImage] = useState('');
+
+  // Cross-Device Firebase Sync State
+  const [syncStatus, setSyncStatus] = useState('syncing'); // 'syncing' | 'synced' | 'empty' | 'saving' | 'error'
+  const [lastSyncedAt, setLastSyncedAt] = useState(0);
+  const [syncError, setSyncError] = useState('');
+
+  const clientIdRef = useRef(`booth_${Math.random().toString(36).slice(2, 10)}`);
+  const lastPushedAtRef = useRef(0);
+  const lastAppliedRemoteAtRef = useRef(-1);
+  const pushTimerRef = useRef(null);
+  const latestSyncRef = useRef(null);
+  latestSyncRef.current = {
+    customFrames,
+    customStickers,
+    enabledBuiltinStickerIds,
+    landingConfig,
+    photoConfig,
+    customLayouts,
+  };
+
+  const applyRemoteConfig = useCallback(
+    (remote) => {
+      if (!remote || typeof remote !== 'object') return false;
+      const remoteTs = Number(remote.updatedAt) || 0;
+      if (remote.clientId && remote.clientId === clientIdRef.current && remoteTs <= lastPushedAtRef.current) {
+        return false;
+      }
+      if (lastAppliedRemoteAtRef.current >= 0 && remoteTs > 0 && remoteTs <= lastAppliedRemoteAtRef.current) {
+        return false;
+      }
+
+      lastAppliedRemoteAtRef.current = remoteTs || Date.now();
+      const nextFrames =
+        Array.isArray(remote.customFrames) && remote.customFrames.length > 0
+          ? remote.customFrames
+          : DEFAULT_FRAMES;
+      const nextStickers = Array.isArray(remote.customStickers)
+        ? remote.customStickers
+        : DEFAULT_STICKERS;
+      const nextEnabledIds =
+        remote.enabledBuiltinStickerIds === null
+          ? BUILTIN_STICKERS.map((s) => s.id)
+          : Array.isArray(remote.enabledBuiltinStickerIds)
+            ? remote.enabledBuiltinStickerIds
+            : BUILTIN_STICKERS.map((s) => s.id);
+      const nextLayouts = Array.isArray(remote.customLayouts) ? remote.customLayouts : [];
+      const nextLanding = remote.landingConfig
+        ? { ...DEFAULT_LANDING_CONFIG, ...remote.landingConfig }
+        : DEFAULT_LANDING_CONFIG;
+      const nextPhoto = remote.photoConfig
+        ? { ...DEFAULT_PHOTO_CONFIG, ...remote.photoConfig }
+        : DEFAULT_PHOTO_CONFIG;
+
+      latestSyncRef.current = {
+        customFrames: nextFrames,
+        customStickers: nextStickers,
+        enabledBuiltinStickerIds: nextEnabledIds,
+        landingConfig: nextLanding,
+        photoConfig: nextPhoto,
+        customLayouts: nextLayouts,
+      };
+
+      setCustomFrames(nextFrames);
+      setCustomStickers(nextStickers);
+      setEnabledBuiltinStickerIds(nextEnabledIds);
+      setCustomLayouts(nextLayouts);
+      setLandingConfig(nextLanding);
+      setPhotoConfig(nextPhoto);
+
+      if (viewRef.current === 'home' && nextLanding?.defaultTimer) {
+        setTimerSeconds(Number(nextLanding.defaultTimer) || 5);
+      }
+
+      setLastSyncedAt(remoteTs || Date.now());
+      setSyncStatus('synced');
+      setSyncError('');
+      return true;
+    },
+    [
+      setCustomFrames,
+      setCustomLayouts,
+      setCustomStickers,
+      setEnabledBuiltinStickerIds,
+      setLandingConfig,
+      setPhotoConfig,
+    ]
+  );
+
+  const pullFromCloud = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!DEFAULT_SYNC_CONFIG.firebaseDbUrl) return null;
+      if (!silent) {
+        setSyncStatus('syncing');
+        setSyncError('');
+      }
+      try {
+        const remote = await fetchCloudBoothConfig(DEFAULT_SYNC_CONFIG.firebaseDbUrl);
+        if (remote) {
+          applyRemoteConfig(remote);
+        } else {
+          setSyncStatus('empty');
+          setSyncError('');
+        }
+        return remote;
+      } catch (err) {
+        setSyncStatus('error');
+        setSyncError(err?.message || 'เชื่อมต่อ Cloud ไม่สำเร็จ');
+        return null;
+      }
+    },
+    [applyRemoteConfig]
+  );
+
+  const pushNowToCloud = useCallback(
+    async (snapshotOverride = null) => {
+      if (!DEFAULT_SYNC_CONFIG.firebaseDbUrl) return null;
+      if (pushTimerRef.current) {
+        clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = null;
+      }
+      const snapshot = snapshotOverride || latestSyncRef.current;
+      if (!snapshot) return null;
+
+      setSyncStatus('saving');
+      setSyncError('');
+      try {
+        const result = await pushCloudBoothConfig(snapshot, cloudConfig, {
+          dbUrl: DEFAULT_SYNC_CONFIG.firebaseDbUrl,
+          clientId: clientIdRef.current,
+        });
+        const remoteTs = result.remote?.updatedAt || Date.now();
+        lastPushedAtRef.current = Math.max(lastPushedAtRef.current, remoteTs);
+        lastAppliedRemoteAtRef.current = Math.max(lastAppliedRemoteAtRef.current, remoteTs);
+
+        if (result.migratedState) {
+          const m = result.migratedState;
+          latestSyncRef.current = m;
+          setCustomFrames(m.customFrames);
+          setCustomStickers(m.customStickers);
+          setLandingConfig(m.landingConfig);
+        }
+
+        setLastSyncedAt(remoteTs);
+        setSyncStatus('synced');
+        return result;
+      } catch (err) {
+        setSyncStatus('error');
+        setSyncError(err?.message || 'ซิงก์ขึ้น Cloud ไม่สำเร็จ');
+        return null;
+      }
+    },
+    [cloudConfig, setCustomFrames, setCustomStickers, setLandingConfig]
+  );
+
+  const scheduleCloudPush = useCallback(() => {
+    if (pushTimerRef.current) {
+      clearTimeout(pushTimerRef.current);
+    }
+    pushTimerRef.current = setTimeout(() => {
+      pushTimerRef.current = null;
+      pushNowToCloud();
+    }, 300);
+  }, [pushNowToCloud]);
+
+  const makeSyncedSetter = useCallback(
+    (key, rawSetter) => (nextOrUpdater) => {
+      const currentSnap = latestSyncRef.current || {};
+      const nextVal =
+        typeof nextOrUpdater === 'function' ? nextOrUpdater(currentSnap[key]) : nextOrUpdater;
+      latestSyncRef.current = { ...currentSnap, [key]: nextVal };
+      rawSetter(nextVal);
+      scheduleCloudPush();
+    },
+    [scheduleCloudPush]
+  );
+
+  const syncedSetCustomLayouts = useMemo(
+    () => makeSyncedSetter('customLayouts', setCustomLayouts),
+    [makeSyncedSetter, setCustomLayouts]
+  );
+  const syncedSetCustomFrames = useMemo(
+    () => makeSyncedSetter('customFrames', setCustomFrames),
+    [makeSyncedSetter, setCustomFrames]
+  );
+  const syncedSetCustomStickers = useMemo(
+    () => makeSyncedSetter('customStickers', setCustomStickers),
+    [makeSyncedSetter, setCustomStickers]
+  );
+  const syncedSetEnabledBuiltinStickerIds = useMemo(
+    () => makeSyncedSetter('enabledBuiltinStickerIds', setEnabledBuiltinStickerIds),
+    [makeSyncedSetter, setEnabledBuiltinStickerIds]
+  );
+  const syncedSetLandingConfig = useMemo(
+    () => makeSyncedSetter('landingConfig', setLandingConfig),
+    [makeSyncedSetter, setLandingConfig]
+  );
+  const syncedSetPhotoConfig = useMemo(
+    () => makeSyncedSetter('photoConfig', setPhotoConfig),
+    [makeSyncedSetter, setPhotoConfig]
+  );
+
+  const applyRemoteRef = useRef(applyRemoteConfig);
+  const pullFromCloudRef = useRef(pullFromCloud);
+  applyRemoteRef.current = applyRemoteConfig;
+  pullFromCloudRef.current = pullFromCloud;
+
+  // Initial hydrate + Real-time SSE listener + resume refetch for mobile/iPad
+  useEffect(() => {
+    pullFromCloudRef.current({ silent: true });
+
+    const unsubscribe = subscribeCloudBoothConfig(DEFAULT_SYNC_CONFIG.firebaseDbUrl, {
+      onData: (remote) => {
+        applyRemoteRef.current(remote);
+      },
+      onError: () => {
+        // Silent retry handled by EventSource & focus refresh
+      },
+    });
+
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') {
+        pullFromCloudRef.current({ silent: true });
+      }
+    };
+    window.addEventListener('focus', handleResume);
+    document.addEventListener('visibilitychange', handleResume);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('focus', handleResume);
+      document.removeEventListener('visibilitychange', handleResume);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pushTimerRef.current) {
+        clearTimeout(pushTimerRef.current);
+      }
+    };
+  }, []);
 
   const activeTemplate = useMemo(
     () =>
@@ -202,20 +445,27 @@ export default function App() {
         <AdminView
           templates={templates}
           customLayouts={customLayouts}
-          setCustomLayouts={setCustomLayouts}
+          setCustomLayouts={syncedSetCustomLayouts}
           frames={frames}
-          setFrames={setCustomFrames}
+          setFrames={syncedSetCustomFrames}
           stickers={customStickers}
-          setStickers={setCustomStickers}
+          setStickers={syncedSetCustomStickers}
           enabledBuiltinStickerIds={enabledBuiltinStickerIds}
-          setEnabledBuiltinStickerIds={setEnabledBuiltinStickerIds}
+          setEnabledBuiltinStickerIds={syncedSetEnabledBuiltinStickerIds}
           landingConfig={landingConfig}
-          setLandingConfig={setLandingConfig}
+          setLandingConfig={syncedSetLandingConfig}
           landingSaveError={adminSaveError}
           photoConfig={photoConfig}
-          setPhotoConfig={setPhotoConfig}
+          setPhotoConfig={syncedSetPhotoConfig}
           cloudConfig={cloudConfig}
-          setCloudConfig={setCloudConfig}
+          syncState={{
+            status: syncStatus,
+            lastSyncedAt,
+            error: syncError,
+            dbUrl: DEFAULT_SYNC_CONFIG.firebaseDbUrl,
+            onPullNow: () => pullFromCloud({ silent: false }),
+            onPushNow: () => pushNowToCloud(),
+          }}
           onBack={() => setView('home')}
         />
       )}

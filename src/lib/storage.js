@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_FRAMES, DEFAULT_TEMPLATES } from '../config/defaults.js';
 
 export const STORAGE_KEYS = {
@@ -43,22 +43,30 @@ export function useLocalStorage(key, initialValue) {
     }
   });
 
+  const storedRef = useRef(storedValue);
+  storedRef.current = storedValue;
+
   const [storageError, setStorageError] = useState('');
 
-  const setValue = (value) => {
-    try {
-      const valueToStore = value instanceof Function ? value(storedValue) : value;
-      setStoredValue(mergeValue(valueToStore));
-      window.localStorage.setItem(key, JSON.stringify(valueToStore));
-      setStorageError('');
-    } catch (error) {
-      setStorageError(
-        error?.name === 'QuotaExceededError'
-          ? 'พื้นที่จัดเก็บในเบราว์เซอร์เต็ม กรุณาลดขนาดรูปที่อัปโหลดหรือส่งออกข้อมูลสำรอง'
-          : 'เบราว์เซอร์ไม่สามารถบันทึกการตั้งค่าได้ กรุณาตรวจสอบสิทธิ์การจัดเก็บ'
-      );
-    }
-  };
+  const setValue = useCallback(
+    (value) => {
+      try {
+        const valueToStore = value instanceof Function ? value(storedRef.current) : value;
+        const merged = mergeRef.current(valueToStore);
+        storedRef.current = merged;
+        setStoredValue(merged);
+        window.localStorage.setItem(key, JSON.stringify(valueToStore));
+        setStorageError('');
+      } catch (error) {
+        setStorageError(
+          error?.name === 'QuotaExceededError'
+            ? 'พื้นที่จัดเก็บในเบราว์เซอร์เต็ม กรุณาลดขนาดรูปที่อัปโหลดหรือส่งออกข้อมูลสำรอง'
+            : 'เบราว์เซอร์ไม่สามารถบันทึกการตั้งค่าได้ กรุณาตรวจสอบสิทธิ์การจัดเก็บ'
+        );
+      }
+    },
+    [key]
+  );
 
   useEffect(() => {
     const onStorage = (event) => {
