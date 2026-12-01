@@ -182,6 +182,15 @@ export function buildInitialStickersFromTemplate(template, photoConfig = {}) {
   });
 }
 
+export function getContainDimensions(naturalWidth, naturalHeight, boxSize) {
+  const w = Number(naturalWidth) || boxSize;
+  const h = Number(naturalHeight) || boxSize;
+  const ratio = w / Math.max(1, h);
+  return ratio >= 1
+    ? { width: boxSize, height: boxSize / ratio }
+    : { width: boxSize * ratio, height: boxSize };
+}
+
 export function drawImageCover(ctx, img, x, y, width, height) {
   const imageAspect = img.width / img.height;
   const slotAspect = width / height;
@@ -529,7 +538,8 @@ export async function renderFinalStrip({
     if (typeof s.content === 'string' && s.content.startsWith('data:image')) {
       const img = await loadImage(s.content);
       if (img) {
-        ctx.drawImage(img, -size / 2, -size / 2, size, size);
+        const dim = getContainDimensions(img.naturalWidth || img.width, img.naturalHeight || img.height, size);
+        ctx.drawImage(img, -dim.width / 2, -dim.height / 2, dim.width, dim.height);
       }
     } else if (s.content) {
       const textSize = s.isText ? size * 0.42 : size;
@@ -538,8 +548,8 @@ export async function renderFinalStrip({
       ctx.textBaseline = 'middle';
       if (s.isText && s.bgPill) {
         const m = ctx.measureText(s.content);
-        const pw = m.width + textSize * 0.9;
-        const ph = textSize * 1.45;
+        const pw = m.width + textSize * 0.96;
+        const ph = textSize * 1.48;
         ctx.fillStyle = s.bgPill;
         ctx.beginPath();
         ctx.roundRect(-pw / 2, -ph / 2, pw, ph, ph / 2);

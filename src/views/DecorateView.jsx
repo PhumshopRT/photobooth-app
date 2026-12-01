@@ -144,25 +144,38 @@ export default function DecorateView({
   };
 
   const addSticker = (content, extra = {}) => {
-    // Spawn near top or side safe margin first so user sees it clearly without blocking faces
+    // Stagger spawns cleanly across visible safe margin zones without clipping against edges
     const minX = Math.min(...slots.map((s) => s.x));
     const maxX = Math.max(...slots.map((s) => s.x + s.w));
-    let spawnX = 50;
-    let spawnY = 4.5;
-    if (stickers.length % 3 === 1 && minX >= 8) {
-      spawnX = minX * 0.5;
-      spawnY = 26 + ((stickers.length * 17) % 52);
-    } else if (stickers.length % 3 === 2 && 100 - maxX >= 8) {
-      spawnX = maxX + (100 - maxX) * 0.5;
-      spawnY = 30 + ((stickers.length * 19) % 50);
+    const minY = Math.min(...slots.map((s) => s.y));
+    const topY = Math.max(4, Math.min(6.2, minY * 0.58 || 4.8));
+    const botY = Math.min(95, footerCenterY - 2.2);
+    const candidates = [
+      [50, topY],
+      [34, topY],
+      [66, topY],
+      [34, botY],
+      [66, botY],
+    ];
+    if (minX >= 8) {
+      candidates.push([minX * 0.5, 24], [minX * 0.5, 52], [minX * 0.5, 76]);
     }
+    if (100 - maxX >= 8) {
+      candidates.push([maxX + (100 - maxX) * 0.5, 28], [maxX + (100 - maxX) * 0.5, 58]);
+    }
+    const base = candidates[stickers.length % candidates.length];
+    const lap = Math.floor(stickers.length / candidates.length);
+    const offset = lap * 3;
+    const spawnX = Math.max(18, Math.min(82, base[0] + (lap % 2 === 0 ? offset : -offset)));
+    const spawnY = Math.max(4.5, Math.min(95, base[1] + (lap % 3) * 2.5));
 
+    const defaultScale = extra.isText ? 0.9 : extra.isWordArt ? 1.35 : 0.85;
     const next = {
       id: `st-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       content,
       x: Number(spawnX.toFixed(1)),
       y: Number(spawnY.toFixed(1)),
-      scale: extra.isText ? 0.9 : 0.42,
+      scale: defaultScale,
       rotation: 0,
       flipH: false,
       ...extra,
@@ -187,7 +200,7 @@ export default function DecorateView({
     if (!src) return;
     const copy = {
       ...src,
-      id: `st-${Date.now()}`,
+      id: `st-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       x: Math.min(94, src.x + 5),
       y: Math.min(94, src.y + 5),
     };
@@ -209,10 +222,16 @@ export default function DecorateView({
   const handleAddCaption = () => {
     const text = captionInput.trim();
     if (!text) return;
+    // Choose a high-contrast pill behind text based on text brightness
+    const hex = captionColor.replace('#', '');
+    const r = parseInt(hex.slice(0, 2), 16) || 255;
+    const g = parseInt(hex.slice(2, 4), 16) || 255;
+    const b = parseInt(hex.slice(4, 6), 16) || 255;
+    const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
     addSticker(text, {
       isText: true,
       color: captionColor,
-      bgPill: '#18181b',
+      bgPill: luma < 0.45 ? '#ffffff' : '#18181b',
       fontFamily,
     });
     setCaptionInput('');
@@ -249,14 +268,14 @@ export default function DecorateView({
   return (
     <div
       className="h-[100dvh] flex flex-col md:flex-row bg-zinc-950 relative overflow-hidden select-none"
-      onClick={() => setSelectedStickerId(null)}
+      onPointerDown={() => setSelectedStickerId(null)}
     >
       <StudioBackground config={landingConfig} />
 
       {/* Top/Left Mini Nav */}
       <div
         className="relative z-20 flex md:flex-col items-center justify-between md:justify-start gap-3 px-3 py-2.5 md:py-4 md:w-20 border-b md:border-b-0 md:border-r border-white/10 bg-zinc-950/90 shrink-0"
-        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
       >
         <button
           type="button"
@@ -435,7 +454,7 @@ export default function DecorateView({
       {/* Right / Bottom Inspector Panel */}
       <aside
         className="relative z-20 w-full h-[38dvh] md:h-auto md:w-96 bg-zinc-900/95 border-t md:border-t-0 md:border-l border-white/10 p-4 sm:p-5 flex flex-col gap-4 overflow-y-auto shrink-0"
-        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
       >
         {activeTab === 'theme' && (
           <div className="space-y-4">
@@ -593,7 +612,7 @@ export default function DecorateView({
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => addSticker(s.dataUri)}
+                  onClick={() => addSticker(s.dataUri, { isWordArt: s.category === 'wordart' })}
                   className="aspect-square rounded-xl bg-zinc-900 hover:bg-amber-500/15 border border-zinc-800 hover:border-amber-400/60 p-1.5 flex items-center justify-center transition"
                   title={s.name}
                 >
